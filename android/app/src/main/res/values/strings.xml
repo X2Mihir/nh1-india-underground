@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">NH-1: India Underground</string>
+    <string name="title_activity_main">NH-1: India Underground</string>
+    <string name="package_name">com.nh1.indiaunderground</string>
+    <string name="custom_url_scheme">com.nh1.indiaunderground</string>
+</resources>

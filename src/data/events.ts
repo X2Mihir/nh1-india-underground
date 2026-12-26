@@ -339,8 +339,8 @@ export const GAME_EVENTS: GameEvent[] = [
     weather: 'sunset',
     aiCount: 1,
     bossName: 'Raja NH-1',
-    bossCarId: 'octaviya-vrs',
-    description: 'Reigning Delhi–Punjab expressway king driving a tuned Octaviya vRS.',
+    bossCarId: 'i20-nline',
+    description: 'Challenge the Hyundai i20 N Line in a head-to-head duel.',
   },
   {
     id: 'boss-meera',
@@ -353,8 +353,8 @@ export const GAME_EVENTS: GameEvent[] = [
     weather: 'monsoon',
     aiCount: 1,
     bossName: 'Meera Drift',
-    bossCarId: 'bavaria-m4',
-    description: 'Mistress of misty switchbacks piloting a lethal Bavaria M4 Competition.',
+    bossCarId: 'supraa-gr',
+    description: 'Challenge the Toyota GR Supra in a head-to-head duel.',
   },
   {
     id: 'boss-vikram',
@@ -367,8 +367,8 @@ export const GAME_EVENTS: GameEvent[] = [
     weather: 'dust',
     aiCount: 1,
     bossName: 'Vikram Fury',
-    bossCarId: 'lambor-uruso',
-    description: 'Rajasthan–Cyber City powerhouse commanding a Lambor Uruso Performante.',
+    bossCarId: 'bavaria-m4',
+    description: 'Challenge the BMW M4 Competition in a head-to-head duel.',
   },
   {
     id: 'boss-kabir',
@@ -382,7 +382,7 @@ export const GAME_EVENTS: GameEvent[] = [
     aiCount: 1,
     bossName: 'Kabir Apex',
     bossCarId: 'lambor-huracan',
-    description: 'Midnight Sea-Link phantom behind a screaming Lambor Huracano STO.',
+    description: 'Challenge the Lamborghini Huracán STO in a head-to-head duel.',
   },
   {
     id: 'boss-aryan',
@@ -396,6 +396,6 @@ export const GAME_EVENTS: GameEvent[] = [
     aiCount: 1,
     bossName: 'Aryan Zero',
     bossCarId: 'koenigs-jesko',
-    description: 'Supreme Himalayan Emperor driving the 445 km/h Koenigs Jeskoo Absolut.',
+    description: 'Challenge the Koenigsegg Jesko Absolut in a head-to-head duel.',
   },
 ];

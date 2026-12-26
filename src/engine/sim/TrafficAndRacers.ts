@@ -1,3 +1,4 @@
+import { loadVehicleRig } from '../vehicles/VehicleModelLoader';
 import * as THREE from 'three';
 import { CAR_BY_ID } from '../../data/cars';
 import { createDefaultCustomization } from '../../data/upgrades';
@@ -120,7 +121,7 @@ export class TrafficAndRacers {
     const rightZ = -Math.sin(startHeading);
 
     aiCarIds.forEach((cid, i) => {
-      const spec = CAR_BY_ID[cid] ?? CAR_BY_ID['octaviya-vrs'];
+      const spec = CAR_BY_ID[cid] ?? CAR_BY_ID['bavaria-m340i'];
       const cust = createDefaultCustomization(spec);
       const rig = buildProceduralCar(spec, cust);
       const offset = (i % 2 === 0 ? -1 : 1) * (3.6 + Math.floor(i / 2) * 1.4);
@@ -130,7 +131,7 @@ export class TrafficAndRacers {
       rig.root.rotation.y = startHeading;
       this.root.add(rig.root);
 
-      this.racers.push({
+      const rival: AIRacer = {
         name: bossName ?? `Rival ${i + 1}`,
         carId: spec.id,
         rig,
@@ -143,6 +144,16 @@ export class TrafficAndRacers {
         progress: 0,
         finished: false,
         laneOffset: offset,
+      };
+      this.racers.push(rival);
+      // Use a lightweight stand-in while the rival's model arrives.
+      void loadVehicleRig(spec, cust).then((vehicle) => {
+        if (!this.racers.includes(rival)) return;
+        vehicle.root.position.copy(rig.root.position);
+        vehicle.root.rotation.copy(rig.root.rotation);
+        this.root.remove(rig.root);
+        rival.rig = vehicle;
+        this.root.add(vehicle.root);
       });
     });
   }

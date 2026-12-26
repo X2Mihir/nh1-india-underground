@@ -344,7 +344,7 @@ export class GameEngine {
     this.loadedCarKey = key;
 
     const rig = await loadVehicleRig(car, cfg.customization);
-    if (this.disposed) return;
+    if (this.disposed || this.loadedCarKey !== key) return;
     if (this.playerRig) this.scene.remove(this.playerRig.root);
     this.playerRig = rig;
     rig.root.position.set(this.physics.x, this.physics.y, this.physics.z);
@@ -363,7 +363,7 @@ export class GameEngine {
     this.studioLoadedKey = key;
 
     const rig = await loadVehicleRig(car, cfg.customization);
-    if (this.disposed) return;
+    if (this.disposed || this.studioLoadedKey !== key) return;
     if (this.studioRig) this.studioGroup.remove(this.studioRig.root);
     this.studioRig = rig;
     rig.root.position.set(0, 0.18, 0);

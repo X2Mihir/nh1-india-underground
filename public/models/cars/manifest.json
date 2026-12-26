@@ -1,9 +1,20 @@
 {
   "models": [],
   "aliases": {
-    "ferrai-488": "./models/cars/ferrari_458_real.glb",
-    "ferrai-roma": "./models/cars/ferrari_458_real.glb",
-    "ferrai-sf90": "./models/cars/ferrari_458_real.glb",
-    "ferrai-laferrai": "./models/cars/ferrari_458_real.glb"
+    "swyft-rs": "./models/cars/local/swyft-rs.glb",
+    "i20-nline": "./models/cars/local/i20-nline.glb",
+    "coopr-jcw": "./models/cars/local/coopr-jcw.glb",
+    "bavaria-m340i": "./models/cars/local/bavaria-m340i.glb",
+    "supraa-gr": "./models/cars/local/supraa-gr.glb",
+    "bavaria-m2": "./models/cars/local/bavaria-m2.glb",
+    "bavaria-m4": "./models/cars/local/bavaria-m4.glb",
+    "bavaria-m5": "./models/cars/local/bavaria-m5.glb",
+    "audii-r8": "./models/cars/local/audii-r8.glb",
+    "porsha-911gt3": "./models/cars/local/porsha-911gt3.glb",
+    "lambor-huracan": "./models/cars/local/lambor-huracan.glb",
+    "lambor-revuelto": "./models/cars/local/lambor-revuelto.glb",
+    "porsha-918": "./models/cars/local/porsha-918.glb",
+    "paganii-huayra": "./models/cars/local/paganii-huayra.glb",
+    "koenigs-jesko": "./models/cars/local/koenigs-jesko.glb"
   }
 }

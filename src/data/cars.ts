@@ -142,7 +142,7 @@ function makeCar(raw: RawCarInput): CarSpec {
  * Scorpio, Creta, Slavia, G-Wagon 63) climbing to Billionaire Hypercars.
  * Currency: Chetti Point (CP).
  */
-export const CARS: CarSpec[] = [
+const ALL_CARS: CarSpec[] = [
   // ================= TIER 1 — DESI STREET & HOT HATCHES (11 CARS) =================
   makeCar({
     id: 'swyft-rs',
@@ -1535,6 +1535,30 @@ export const CARS: CarSpec[] = [
     caliper: '#22c55e',
   }),
 ];
+
+// Keep vehicle slots stable for existing saves while the local GLB roster is active.
+const garageNames: Record<string, string> = {
+  'swyft-rs': 'Suzuki Swift Sport',
+  'i20-nline': 'Hyundai i20 N Line',
+  'coopr-jcw': 'MINI John Cooper Works F56',
+  'bavaria-m340i': 'BMW M340i xDrive',
+  'supraa-gr': 'Toyota GR Supra',
+  'bavaria-m2': 'BMW M2 G87',
+  'bavaria-m4': 'BMW M4 Competition',
+  'bavaria-m5': 'BMW M5 CS',
+  'audii-r8': 'Audi R8 V10 Plus',
+  'porsha-911gt3': 'Porsche 911 GT3 RS',
+  'lambor-huracan': 'Lamborghini Huracán STO',
+  'lambor-revuelto': 'Lamborghini Revuelto',
+  'porsha-918': 'Porsche 918 Spyder',
+  'paganii-huayra': 'Pagani Huayra R',
+  'koenigs-jesko': 'Koenigsegg Jesko Absolut',
+};
+
+export const CARS: CarSpec[] = ALL_CARS.filter((car) => garageNames[car.id]).map((car) => {
+  const name = garageNames[car.id];
+  return { ...car, name, brand: name.split(' ')[0], inspiredBy: name };
+});
 
 export const CAR_BY_ID: Record<string, CarSpec> = Object.fromEntries(CARS.map((c) => [c.id, c]));
 

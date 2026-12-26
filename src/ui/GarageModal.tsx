@@ -92,12 +92,12 @@ export function GarageModal({ engineRef, onClose }: GarageModalProps) {
         <div className="glass-panel flex items-center gap-3 rounded-xl px-3.5 py-2">
           <div>
             <div className="text-[10px] font-bold tracking-[0.2em] text-amber-400">
-              KM GARAGE · {ownedCars.length}/{CARS.length} OWNED
+              KM GARAGE · {CARS.filter((car) => ownedCars.includes(car.id)).length}/{CARS.length} OWNED
             </div>
             <div className="text-sm font-black italic text-white">{previewCar.name}</div>
           </div>
           <span className="rounded-md bg-cyan-500/20 px-2 py-0.5 text-[10px] font-bold text-cyan-300">
-            {previewCar.inspiredBy}
+            Tier {previewCar.tier}
           </span>
         </div>
 
@@ -210,7 +210,7 @@ export function GarageModal({ engineRef, onClose }: GarageModalProps) {
                   <input
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
-                    placeholder="Search Swift, Wagon-R, G-Wagon, Thar, Jesko..."
+                    placeholder="Search make or model"
                     className="w-full rounded-lg border border-white/10 bg-slate-900/80 py-1.5 pl-8 pr-2 text-xs text-white placeholder-slate-400 outline-none focus:border-amber-400"
                   />
                 </div>
@@ -253,7 +253,7 @@ export function GarageModal({ engineRef, onClose }: GarageModalProps) {
                           T{car.tier}
                         </span>
                       </div>
-                      <div className="mt-0.5 text-[9px] text-slate-400">{car.inspiredBy}</div>
+                      <div className="mt-0.5 text-[9px] text-slate-400">{car.category}</div>
                       <div className="mt-1.5 flex items-center justify-between">
                         <span className="text-[9px] font-bold text-cyan-300">
                           {car.topSpeedKmh} km/h · {car.engineType}

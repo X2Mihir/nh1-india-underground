@@ -143,6 +143,11 @@ export function SettingsModal({ engineRef, onClose }: SettingsModalProps) {
             </div>
           </div>
 
+          <a href="./models/cars/credits.txt" target="_blank" rel="noreferrer"
+            className="block text-center text-xs font-semibold text-cyan-300 underline">
+            Vehicle credits and licenses
+          </a>
+
           <button
             onClick={() => {
               resetSave();
@@ -152,7 +157,7 @@ export function SettingsModal({ engineRef, onClose }: SettingsModalProps) {
             className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-red-500/40 bg-red-950/40 py-2 text-[10px] font-black text-red-300"
           >
             <RotateCcw className="h-3.5 w-3.5" />
-            RESET CAREER SAVE (5,000 CP + SWYFT RS)
+            RESET CAREER SAVE (5,000 CP + SWIFT SPORT)
           </button>
         </div>
       </div>

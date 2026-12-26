@@ -29,19 +29,15 @@ export interface SpikeStrip {
 }
 
 const HEAT_CARS: Record<number, string> = {
-  1: 'skorpion-n',
-  2: 'fortunr-legenda',
-  3: 'octaviya-vrs',
-  4: 'mustango-gt',
-  5: 'nissann-gtr',
+  1: 'i20-nline',
+  2: 'bavaria-m340i',
+  3: 'bavaria-m5',
+  4: 'audii-r8',
+  5: 'lambor-revuelto',
 };
 
 /**
  * Classic NFS 5-Heat Indian Police Escalation System:
- * Heat 1: Skorpion-N patrol SUVs + flashing red/blue beacons
- * Heat 2: Fortunr / Octaviya highway interceptors
- * Heat 3: Tactical SUVs + glowing deployable Spike Strips
- * Heat 4: Exotic Mustango / GT-R interceptors
  * Heat 5: Full Task Force + 3D Police Helicopter with volumetric spotlight!
  */
 export class PoliceSystem {
@@ -139,7 +135,7 @@ export class PoliceSystem {
   private syncUnitCount(playerX: number, playerZ: number): void {
     const desired = Math.min(5, Math.max(2, this.heatLevel + 1));
     while (this.units.length < desired) {
-      const carId = HEAT_CARS[Math.min(5, Math.max(1, this.heatLevel))] ?? 'skorpion-n';
+      const carId = HEAT_CARS[Math.min(5, Math.max(1, this.heatLevel))] ?? HEAT_CARS[1];
       const spec = CAR_BY_ID[carId];
       const nearLoc = getNearestLocation(playerX, playerZ);
       const policeLabel = `${nearLoc.id === 'delhi' ? 'DELHI' : nearLoc.id === 'mumbai' ? 'MUMBAI' : nearLoc.id === 'goa' ? 'GOA' : nearLoc.id === 'punjab' ? 'PUNJAB' : nearLoc.id === 'ladakh' ? 'LADAKH' : 'INDIA'} POLICE`;

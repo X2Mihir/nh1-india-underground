@@ -1,3 +1,4 @@
+import manifest from '../../public/models/cars/manifest.json';
 import { describe, expect, it } from 'vitest';
 import { CAR_BY_ID, CARS } from '../data/cars';
 import { GAME_EVENTS } from '../data/events';
@@ -14,25 +15,16 @@ import { getBiomeWeights, getTerrainHeight } from '../engine/world/IndianTerrain
 import { WEATHER_PRESETS } from '../engine/weather/WeatherSystem';
 
 describe('NH-1: India Underground Core Systems', () => {
-  it('contains 51 unique cars including Swyft RS starter, Wagon-R, G-Wagon 63 & requested Indian icons', () => {
-    expect(CARS.length).toBe(51);
-    const ids = new Set(CARS.map((c) => c.id));
-    expect(ids.size).toBe(51);
-
-    // Free starter
-    expect(CAR_BY_ID['swyft-rs']).toBeDefined();
-    expect(CAR_BY_ID['swyft-rs'].cost).toBe(0);
-
-    // Requested additions & icons
-    expect(CAR_BY_ID['wagon-r'].name).toContain('Wagon-R');
-    expect(CAR_BY_ID['wagon-r'].visual.archetype).toBe('tallboy-hatch');
-    expect(CAR_BY_ID['merced-g63'].name).toContain('G-Wagon');
-    expect(CAR_BY_ID['merced-g63'].visual.spareTire).toBe(true);
-    expect(CAR_BY_ID['thaar-roxx']).toBeDefined();
-    expect(CAR_BY_ID['fortunr-legenda']).toBeDefined();
-    expect(CAR_BY_ID['skorpion-n']).toBeDefined();
-    expect(CAR_BY_ID['kretta-n']).toBeDefined();
-    expect(CAR_BY_ID['slaviya-gt']).toBeDefined();
+  it('maps all fifteen playable cars to distinct imported models and valid rivals', () => {
+    const ids = CARS.map((car) => car.id);
+    expect(ids).toHaveLength(15);
+    expect(new Set(ids).size).toBe(15);
+    expect(CARS[0].cost).toBe(0);
+    expect(new Set(CARS.map((car) => car.tier)).size).toBe(5);
+    expect(Object.keys(manifest.aliases)).toEqual(ids);
+    for (const event of GAME_EVENTS) {
+      if (event.bossCarId) expect(CAR_BY_ID[event.bossCarId]).toBeDefined();
+    }
   });
 
   it('uses Chetti Point (CP) currency everywhere', () => {

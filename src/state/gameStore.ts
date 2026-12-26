@@ -340,6 +340,16 @@ export const useGameStore = create<GameStoreState>()(
     }),
     {
       name: 'nh1_india_underground_v1',
+      merge: (saved, current) => {
+        const old = saved as Partial<typeof current> | undefined;
+        const restored = { ...current, ...old };
+        // Keep purchases for the larger roster in the save, including hidden cars.
+        restored.carConfigs = { ...current.carConfigs, ...old?.carConfigs };
+        if (!CAR_BY_ID[restored.selectedCarId] || !restored.ownedCars.includes(restored.selectedCarId)) {
+          restored.selectedCarId = current.selectedCarId;
+        }
+        return restored;
+      },
       partialize: (s) => ({
         chettiPoints: s.chettiPoints,
         ownedCars: s.ownedCars,

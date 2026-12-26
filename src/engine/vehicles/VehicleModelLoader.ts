@@ -11,7 +11,27 @@ dracoLoader.setDecoderPath('./draco/');
 const gltfLoader = new GLTFLoader();
 gltfLoader.setDRACOLoader(dracoLoader);
 
-const sceneCache = new Map<string, THREE.Group>();
+// Share simultaneous player and showroom requests. Bound decoded models on phones.
+const templates = new Map<string, Promise<THREE.Group>>();
+
+function getTemplate(url: string): Promise<THREE.Group> {
+  const cached = templates.get(url);
+  if (cached) {
+    templates.delete(url);
+    templates.set(url, cached);
+    return cached;
+  }
+  const pending = gltfLoader.loadAsync(url).then((asset) => asset.scene);
+  templates.set(url, pending);
+  pending.catch(() => {
+    if (templates.get(url) === pending) templates.delete(url);
+  });
+  if (templates.size > 4) {
+    const oldest = templates.keys().next().value;
+    if (oldest) templates.delete(oldest);
+  }
+  return pending;
+}
 
 interface ManifestData {
   models?: string[];
@@ -28,7 +48,7 @@ let manifestLoading: Promise<ManifestData> | null = null;
 async function getManifest(): Promise<ManifestData> {
   if (manifestData) return manifestData;
   if (!manifestLoading) {
-    manifestLoading = fetch('./models/cars/manifest.json')
+    manifestLoading = fetch('./models/cars/manifest.json', { cache: 'no-cache' })
       .then((res) => (res.ok ? res.json() : { models: [], aliases: {} }))
       .then((json: ManifestData) => {
         manifestData = json;
@@ -63,12 +83,7 @@ export async function loadVehicleRig(
   if (!url) return baseRig;
 
   try {
-    let template = sceneCache.get(url);
-    if (!template) {
-      const gltf = await gltfLoader.loadAsync(url);
-      template = gltf.scene;
-      sceneCache.set(url, template);
-    }
+    const template = await getTemplate(url);
 
     const cloned = template.clone(true);
 
@@ -78,13 +93,15 @@ export async function loadVehicleRig(
     }
 
     // Scale precisely to match the car's physical length and sit flush on y=0 road deck
-    const box = new THREE.Box3().setFromObject(cloned);
+    const box = new THREE.Box3().setFromObject(cloned, true);
     const size = box.getSize(new THREE.Vector3());
     const maxHoriz = Math.max(size.x, size.z, 0.1);
     const scale = car.visual.length / maxHoriz;
-    cloned.scale.setScalar(scale);
+    cloned.scale.multiplyScalar(scale);
 
-    const scaledBox = new THREE.Box3().setFromObject(cloned);
+    const scaledBox = box.clone();
+    scaledBox.min.multiplyScalar(scale);
+    scaledBox.max.multiplyScalar(scale);
     const center = scaledBox.getCenter(new THREE.Vector3());
     cloned.position.x -= center.x;
     cloned.position.z -= center.z;
@@ -145,7 +162,13 @@ export async function loadVehicleRig(
         return node as THREE.Group;
       };
       baseRig.wheels = [wrap(realFL), wrap(realFR), wrap(realRL), wrap(realRR)];
-      baseRig.wheelMeshes = [wrap(realFL), wrap(realFR), wrap(realRL), wrap(realRR)];
+      // Steering and axle spin must not overwrite each other's rotation.
+      baseRig.wheelMeshes = baseRig.wheels.map((pivot) => {
+        const axle = new THREE.Group();
+        axle.add(...pivot.children);
+        pivot.add(axle);
+        return axle;
+      });
     }
 
     if (realSW) {
@@ -159,6 +182,9 @@ export async function loadVehicleRig(
       baseRig.chassisGroup.add(fl);
     }
 
+    // Expose successful, fully decoded loads to the Android instrumentation test.
+    performance.clearMarks('car-ready:' + car.id);
+    performance.mark('car-ready:' + car.id);
     return baseRig;
   } catch (err) {
     console.warn('GLB vehicle fallback:', url, err);

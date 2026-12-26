@@ -64,7 +64,7 @@ export function TitleScreen({ onDrive, onGarage, onMap, onSettings }: TitleScree
           <p className="mt-1 text-xs font-medium text-slate-200/90">
             Active Ride: <span className="font-bold text-white">{activeCar.name}</span> ·{' '}
             <span className="text-cyan-300">{activeCar.topSpeedKmh} km/h</span> · Garage{' '}
-            {ownedCars.length}/{CARS.length} · Bosses {defeatedBosses.length}/5
+            {CARS.filter((car) => ownedCars.includes(car.id)).length}/{CARS.length} · Bosses {defeatedBosses.length}/5
           </p>
         </div>
 

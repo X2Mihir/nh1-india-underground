@@ -16,14 +16,14 @@ export class VehiclePhysics {
   public x = 0;
   public y = 6;
   public z = -180;
-  public heading = Math.PI; // Facing -Z (towards Himalayas initially) or updated on spawn
+  public heading = Math.PI;
   public vx = 0;
   public vz = 0;
   public speedMs = 0;
   public speedKmh = 0;
   public gear = 1;
   public rpm = 0.14;
-  public nitro = 1.0; // 0..1
+  public nitro = 1.0;
   public drifting = false;
   public driftAngle = 0;
   public driftCombo = 0;
@@ -33,6 +33,7 @@ export class VehiclePhysics {
   public wheelSpin = 0;
   public pitch = 0;
   public roll = 0;
+  public roadSlope = 0;
   public justShifted = false;
   public backfireTriggered = false;
   public impactStrength = 0;
@@ -53,6 +54,7 @@ export class VehiclePhysics {
     this.spikeSlowTimer = 0;
     this.pitch = 0;
     this.roll = 0;
+    this.roadSlope = 0;
   }
 
   public step(
@@ -79,21 +81,26 @@ export class VehiclePhysics {
     let fwdSpeed = this.vx * fwdX + this.vz * fwdZ;
     let latSpeed = this.vx * rightX + this.vz * rightZ;
 
-    // Road / off-road detection
-    const roadHit = roads.nearestRoadPoint(this.x, this.z, 26);
-    const onRoad = !!roadHit && roadHit.dist <= roadHit.halfWidth + 2.2;
-    this.offroad = !onRoad;
+    // Continuous segment road query BEFORE stepping (used for barrier containment)
+    const prevHit = roads.nearestRoadPoint(this.x, this.z, 32);
+    const carHalfW = car.visual.width * 0.52;
+    const wasOnRoad = !!prevHit && prevHit.dist <= prevHit.halfWidth + 0.65;
+    this.offroad = !wasOnRoad;
 
     // Effective grip with Weather + All-Weather Tires mitigation + Off-road SUV bonus
     const recoveredWeatherGrip = Math.min(1.0, weatherGripMult + stats.weatherGripBonus);
-    const surfaceGrip = onRoad ? 1.0 : 0.72 + car.offroadBonus * 0.45;
+    const surfaceGrip = wasOnRoad ? 1.0 : 0.72 + car.offroadBonus * 0.45;
     const totalGrip = stats.grip * recoveredWeatherGrip * surfaceGrip;
 
-    // Top speed cap (respecting spike strip penalty & offroad retention)
+    // Top speed cap
     const spikeMult = this.spikeSlowTimer > 0 ? 0.48 : 1.0;
-    const offroadSpeedMult = onRoad ? 1.0 : 0.72 + car.offroadBonus * 0.42;
+    const offroadSpeedMult = wasOnRoad ? 1.0 : 0.72 + car.offroadBonus * 0.42;
     const nitroActive = input.nitro && this.nitro > 0.02 && input.throttle > 0.1;
-    const maxSpeedMs = (stats.topSpeedKmh / 3.6) * offroadSpeedMult * spikeMult * (nitroActive ? stats.nitroPower * 0.94 : 1.0);
+    const maxSpeedMs =
+      (stats.topSpeedKmh / 3.6) *
+      offroadSpeedMult *
+      spikeMult *
+      (nitroActive ? stats.nitroPower * 0.94 : 1.0);
 
     // Nitro tank drain / passive recharge
     if (nitroActive) {
@@ -104,13 +111,12 @@ export class VehiclePhysics {
     }
 
     // Acceleration calibrated from car's 0-100 time
-    const baseAccel = Math.max(4.5, (100 / 3.6) / Math.max(1.4, stats.accel0to100));
+    const baseAccel = Math.max(4.5, 100 / 3.6 / Math.max(1.4, stats.accel0to100));
     const accelBoost = nitroActive ? stats.nitroPower : 1.0;
     const dtMult = car.drivetrain === 'AWD' ? 1.08 : car.drivetrain === 'RWD' ? 1.02 : 0.96;
 
     let longForce = 0;
     if (input.throttle > 0) {
-      // Smooth torque taper near top speed
       const ratio = Math.max(0, fwdSpeed / Math.max(10, maxSpeedMs));
       const curve = Math.max(0.18, 1.0 - ratio * ratio * 0.72);
       longForce += input.throttle * baseAccel * accelBoost * dtMult * curve;
@@ -120,17 +126,16 @@ export class VehiclePhysics {
       if (fwdSpeed > 1.5) {
         longForce -= input.brake * 24 * stats.braking * recoveredWeatherGrip;
       } else {
-        // Reverse gear
         longForce -= input.brake * 12;
       }
     }
 
     // Aerodynamic drag + rolling resistance
-    const drag = 0.0028 * fwdSpeed * Math.abs(fwdSpeed) + (onRoad ? 0.45 : 1.45) * fwdSpeed * 0.08;
+    const drag = 0.0028 * fwdSpeed * Math.abs(fwdSpeed) + (wasOnRoad ? 0.45 : 1.45) * fwdSpeed * 0.08;
     fwdSpeed += (longForce - drag) * dt;
     fwdSpeed = Math.max(-18, Math.min(maxSpeedMs, fwdSpeed));
 
-    // Steering response scaled by speed (crisp on mobile touch!)
+    // Steering response scaled by speed
     this.steerVisual += (input.steer - this.steerVisual) * Math.min(1, dt * 11);
     const speedFactor = Math.min(1, Math.abs(fwdSpeed) / 7.5);
     const highSpeedTame = 1.0 / (1.0 + Math.abs(fwdSpeed) * 0.015);
@@ -147,11 +152,10 @@ export class VehiclePhysics {
     const yawRate = -this.steerVisual * 2.55 * speedFactor * highSpeedTame * driftSteerBonus * reverseSign;
     this.heading += yawRate * dt;
 
-    // Apply lateral grip (looser while drifting so players hold heroic angles!)
+    // Lateral grip
     const lateralKill = this.drifting ? 2.4 + totalGrip * 1.1 : 6.8 * totalGrip;
     latSpeed -= latSpeed * Math.min(1, lateralKill * dt);
     if (this.drifting && input.handbrake) {
-      // Gentle speed-bleed + kick rear out slightly
       latSpeed += this.steerVisual * fwdSpeed * 0.065 * dt * (1 + car.driftBias);
       fwdSpeed *= 1 - dt * 0.14;
     }
@@ -168,6 +172,51 @@ export class VehiclePhysics {
     this.x += this.vx * dt;
     this.z += this.vz * dt;
 
+    // Solid Highway Guardrail Barrier Collision Physics!
+    // Stops the car from clipping out through steel barriers while keeping intersections OPEN.
+    let roadHit = roads.nearestRoadPoint(this.x, this.z, 32);
+    if (roadHit) {
+      const barrierLimit = Math.max(2.0, roadHit.halfWidth + 0.42 - carHalfW);
+      const absOff = Math.abs(roadHit.signedOffset);
+      const railSide = Math.sign(roadHit.signedOffset || 1);
+      const railCheckX = roadHit.centerX + roadHit.rx * railSide * (roadHit.halfWidth + 0.50);
+      const railCheckZ = roadHit.centerZ + roadHit.rz * railSide * (roadHit.halfWidth + 0.50);
+      const atOpenJunction =
+        roadHit.isIntersection ||
+        roads.isPointInOtherRoad(railCheckX, railCheckZ, roadHit.sample.roadId, 4.8);
+
+      const crossingFromRoad = wasOnRoad && absOff > barrierLimit;
+      const touchingBarrierBand = !atOpenJunction && absOff >= barrierLimit && absOff <= roadHit.halfWidth + 1.8;
+
+      if (!atOpenJunction && (crossingFromRoad || touchingBarrierBand)) {
+        // Clamp vehicle firmly INSIDE the steel guardrail edge
+        const sideSign = railSide;
+        this.x = roadHit.centerX + roadHit.rx * sideSign * barrierLimit;
+        this.z = roadHit.centerZ + roadHit.rz * sideSign * barrierLimit;
+
+        // Decompose velocity along barrier normal (rx, rz) and bounce/scrape cleanly
+        const vNormal = this.vx * roadHit.rx + this.vz * roadHit.rz;
+        const movingOutward = vNormal * sideSign > 0;
+        if (movingOutward) {
+          const bounceSpeed = Math.abs(vNormal);
+          this.vx -= roadHit.rx * vNormal * 1.32;
+          this.vz -= roadHit.rz * vNormal * 1.32;
+          // Tangential rail scrape friction (keeps NFS wall-ride exciting!)
+          this.vx *= 0.90;
+          this.vz *= 0.90;
+          this.impactStrength = Math.max(this.impactStrength, Math.min(1, 0.35 + bounceSpeed * 0.04));
+          // Gently steer heading back parallel to the highway barrier
+          const roadYaw = Math.atan2(roadHit.sample.tx, roadHit.sample.tz);
+          const diff = Math.atan2(Math.sin(roadYaw - this.heading), Math.cos(roadYaw - this.heading));
+          if (Math.abs(diff) < Math.PI * 0.5) {
+            this.heading += diff * Math.min(0.42, dt * 6);
+          }
+        }
+        // Re-query road point after clamping so elevation matches exact tarmac edge
+        roadHit = roads.nearestRoadPoint(this.x, this.z, 32);
+      }
+    }
+
     // Soft world boundary containment
     const maxCoord = 1890;
     if (Math.abs(this.x) > maxCoord) {
@@ -181,12 +230,30 @@ export class VehiclePhysics {
       this.impactStrength = Math.max(this.impactStrength, 0.5);
     }
 
-    // Smooth road-to-offroad height snapping (aligned cleanly with +0.65m road deck!)
-    const targetY =
-      onRoad && roadHit
-        ? roadHit.roadY + ROAD_DECK_OFFSET + 0.02
-        : Math.max(0.5, getTerrainHeight(this.x, this.z));
-    this.y += (targetY - this.y) * Math.min(1, dt * 18);
+    // HARD ANTI-SINKING SURFACE LOCK:
+    // Uses continuous linearly interpolated roadY + terrain floor; vehicle NEVER dips below tarmac!
+    const onRoadNow = !!roadHit && roadHit.dist <= roadHit.halfWidth + 1.8;
+    this.offroad = !onRoadNow;
+    const terrainY = Math.max(0.5, getTerrainHeight(this.x, this.z));
+    const roadDeckY = onRoadNow && roadHit ? roadHit.roadY + ROAD_DECK_OFFSET + 0.025 : -Infinity;
+    const surfaceY = onRoadNow ? Math.max(roadDeckY, terrainY + 0.02) : terrainY + 0.02;
+
+    if (this.y <= surfaceY + 0.04 || Math.abs(this.y - surfaceY) > 2.8) {
+      // Firm tire contact on tarmac — zero dipping into the road!
+      this.y = surfaceY;
+    } else {
+      // Smooth settle when coming down off a slight crest
+      this.y += (surfaceY - this.y) * Math.min(1, dt * 22);
+      if (this.y < surfaceY) this.y = surfaceY;
+    }
+
+    // Compute longitudinal road slope pitch so car tilts naturally WITH hills & climbs!
+    let targetRoadSlope = 0;
+    if (onRoadNow && roadHit) {
+      const align = roadHit.sample.tx * nfx + roadHit.sample.tz * nfz;
+      targetRoadSlope = -roadHit.slopePitch * align;
+    }
+    this.roadSlope += (targetRoadSlope - this.roadSlope) * Math.min(1, dt * 10);
 
     // Speed & Gearbox / RPM simulation
     this.speedMs = Math.hypot(this.vx, this.vz);
@@ -197,7 +264,7 @@ export class VehiclePhysics {
       this.gear = -1;
       this.rpm = Math.min(1, Math.abs(fwdSpeed) / 18);
     } else {
-      const speedNorm = Math.max(0, Math.min(1, fwdSpeed / Math.max(15, (stats.topSpeedKmh / 3.6))));
+      const speedNorm = Math.max(0, Math.min(1, fwdSpeed / Math.max(15, stats.topSpeedKmh / 3.6)));
       const nextGear = Math.min(car.gears, Math.max(1, Math.floor(speedNorm * car.gears) + 1));
       this.gear = nextGear;
       const gStart = (nextGear - 1) / car.gears;
@@ -210,7 +277,7 @@ export class VehiclePhysics {
       }
     }
 
-    // Drift combo + NOS recharge!
+    // Drift combo + NOS recharge
     let driftPointsEarned = 0;
     this.driftAngle = Math.atan2(latSpeed, Math.max(1, Math.abs(fwdSpeed)));
     if (this.drifting && this.speedKmh > 40) {
@@ -224,9 +291,13 @@ export class VehiclePhysics {
       this.driftCombo = Math.max(0, this.driftCombo - dt * 160);
     }
 
-    // Visual chassis body dynamics (pitch & roll)
-    const targetPitch = (input.brake * 0.045) - (input.throttle * (nitroActive ? 0.055 : 0.025));
-    const targetRoll = -this.steerVisual * Math.min(1, this.speedKmh / 90) * (car.visual.archetype.includes('suv') ? 0.08 : 0.045);
+    // Visual chassis body dynamics (pitch & roll, clamped gentle so nose never clips tarmac)
+    const targetPitch =
+      this.roadSlope + input.brake * 0.032 - input.throttle * (nitroActive ? 0.038 : 0.018);
+    const targetRoll =
+      -this.steerVisual *
+      Math.min(1, this.speedKmh / 90) *
+      (car.visual.archetype.includes('suv') ? 0.068 : 0.038);
     this.pitch += (targetPitch - this.pitch) * Math.min(1, dt * 8);
     this.roll += (targetRoll - this.roll) * Math.min(1, dt * 8);
     this.wheelSpin += (fwdSpeed / Math.max(0.25, car.visual.wheelRadius)) * dt;
@@ -240,6 +311,9 @@ export class VehiclePhysics {
       rig.wheels[1].rotation.y = -this.steerVisual * 0.45;
       for (let i = 0; i < 4; i++) {
         rig.wheelMeshes[i].rotation.x = this.wheelSpin;
+      }
+      if (rig.steeringWheelMesh) {
+        rig.steeringWheelMesh.rotation.z = -this.steerVisual * 1.15;
       }
       rig.brakeLightMat.emissiveIntensity = input.brake > 0.1 || input.handbrake ? 3.2 : 0.85;
       for (const fl of rig.nitroFlames) {

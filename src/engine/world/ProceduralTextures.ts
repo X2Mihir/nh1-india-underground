@@ -107,40 +107,77 @@ export function createRoadPBRTextures(): RoadPBRTextures {
   roughnessMap.wrapS = THREE.RepeatWrapping;
   roughnessMap.wrapT = THREE.RepeatWrapping;
 
-  // Optional Colab 2K texture hot-upgrade (zero errors when manifest is empty)
-  fetch('./textures/manifest.json')
-    .then((r) => (r.ok ? r.json() : { textures: [] }))
-    .then((json: { textures?: string[] }) => {
-      const files = new Set(json.textures ?? []);
-      const loader = new THREE.TextureLoader();
-      if (files.has('nh1_asphalt_2k.png')) {
-        loader.load('./textures/nh1_asphalt_2k.png', (t) => {
-          t.wrapS = THREE.ClampToEdgeWrapping;
-          t.wrapT = THREE.RepeatWrapping;
-          t.colorSpace = THREE.SRGBColorSpace;
-          t.anisotropy = 8;
-          map.image = t.image;
-          map.needsUpdate = true;
-        });
-      }
-      if (files.has('nh1_asphalt_normal_2k.png')) {
-        loader.load('./textures/nh1_asphalt_normal_2k.png', (t) => {
-          t.wrapS = THREE.RepeatWrapping;
-          t.wrapT = THREE.RepeatWrapping;
-          normalMap.image = t.image;
-          normalMap.needsUpdate = true;
-        });
-      }
-      if (files.has('nh1_monsoon_roughness_2k.png')) {
-        loader.load('./textures/nh1_monsoon_roughness_2k.png', (t) => {
-          t.wrapS = THREE.RepeatWrapping;
-          t.wrapT = THREE.RepeatWrapping;
-          roughnessMap.image = t.image;
-          roughnessMap.needsUpdate = true;
-        });
-      }
-    })
-    .catch(() => {});
+  // Real photographed CC0 Poly Haven 1K PBR asphalt (with optional Colab 2K fallback)
+  const loader = new THREE.TextureLoader();
+  const applyRepeat = (tex: THREE.Texture, rx: number, ry: number, srgb = false) => {
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(rx, ry);
+    if (srgb) tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 8;
+  };
+
+  loader.load('./textures/pbr/road_diffuse.jpg', (photoTex) => {
+    const img = photoTex.image as HTMLImageElement;
+    if (!img || !img.width) return;
+    // Composite real photographed tarmac grain beneath crisp NH-1 lane paint!
+    const c = document.createElement('canvas');
+    c.width = size;
+    c.height = size;
+    const rctx2 = c.getContext('2d')!;
+    rctx2.drawImage(img, 0, 0, size, size);
+    // Subtle darkening so wet/night reflections & lane paint pop realistically
+    rctx2.fillStyle = 'rgba(12,16,22,0.34)';
+    rctx2.fillRect(0, 0, size, size);
+    // Tire wear strips
+    for (const lx of [76, 178, 334, 436]) {
+      const g = rctx2.createLinearGradient(lx - 28, 0, lx + 28, 0);
+      g.addColorStop(0, 'rgba(0,0,0,0)');
+      g.addColorStop(0.5, 'rgba(0,0,0,0.28)');
+      g.addColorStop(1, 'rgba(0,0,0,0)');
+      rctx2.fillStyle = g;
+      rctx2.fillRect(lx - 28, 0, 56, size);
+    }
+    // NH-1 Outer solid white edge stripes
+    rctx2.fillStyle = 'rgba(241,245,249,0.92)';
+    rctx2.fillRect(14, 0, 9, size);
+    rctx2.fillRect(size - 23, 0, 9, size);
+    // NH-1 Double-amber center divider
+    rctx2.fillStyle = 'rgba(245,158,11,0.95)';
+    rctx2.fillRect(size / 2 - 9, 0, 6, size);
+    rctx2.fillRect(size / 2 + 3, 0, 6, size);
+    // Dashed lane lines
+    rctx2.fillStyle = 'rgba(226,232,240,0.88)';
+    for (let y = 0; y < size; y += 96) {
+      rctx2.fillRect(size * 0.25 - 3, y, 6, 48);
+      rctx2.fillRect(size * 0.75 - 3, y, 6, 48);
+    }
+    map.image = c;
+    map.needsUpdate = true;
+  }, undefined, () => {
+    // Fallback: optional Colab 2K texture if Poly Haven file missing
+    loader.load('./textures/nh1_asphalt_2k.png', (t) => {
+      t.wrapS = THREE.ClampToEdgeWrapping;
+      t.wrapT = THREE.RepeatWrapping;
+      t.colorSpace = THREE.SRGBColorSpace;
+      t.anisotropy = 8;
+      map.image = t.image;
+      map.needsUpdate = true;
+    });
+  });
+
+  loader.load('./textures/pbr/road_nor_gl.jpg', (t) => {
+    applyRepeat(t, 2, 2, false);
+    normalMap.image = t.image;
+    normalMap.repeat.set(2, 2);
+    normalMap.needsUpdate = true;
+  });
+  loader.load('./textures/pbr/road_rough.jpg', (t) => {
+    applyRepeat(t, 2, 2, false);
+    roughnessMap.image = t.image;
+    roughnessMap.repeat.set(2, 2);
+    roughnessMap.needsUpdate = true;
+  });
 
   return { map, normalMap, roughnessMap };
 }

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { CAR_BY_ID } from '../../data/cars';
+import { getNearestLocation } from '../../data/locations';
 import { createDefaultCustomization } from '../../data/upgrades';
 import { buildProceduralCar, type CarRig } from '../vehicles/CarMeshBuilder';
 import { getTerrainHeight } from '../world/IndianTerrain';
@@ -140,7 +141,12 @@ export class PoliceSystem {
     while (this.units.length < desired) {
       const carId = HEAT_CARS[Math.min(5, Math.max(1, this.heatLevel))] ?? 'skorpion-n';
       const spec = CAR_BY_ID[carId];
-      const rig = buildProceduralCar(spec, createDefaultCustomization(spec), { isPolice: true });
+      const nearLoc = getNearestLocation(playerX, playerZ);
+      const policeLabel = `${nearLoc.id === 'delhi' ? 'DELHI' : nearLoc.id === 'mumbai' ? 'MUMBAI' : nearLoc.id === 'goa' ? 'GOA' : nearLoc.id === 'punjab' ? 'PUNJAB' : nearLoc.id === 'ladakh' ? 'LADAKH' : 'INDIA'} POLICE`;
+      const rig = buildProceduralCar(spec, createDefaultCustomization(spec), {
+        isPolice: true,
+        policeLabel,
+      });
       const ang = Math.random() * Math.PI * 2;
       const hit = this.roads.nearestRoadPoint(
         playerX + Math.cos(ang) * 105,

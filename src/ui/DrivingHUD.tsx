@@ -12,26 +12,16 @@ import {
   ShieldAlert,
   Zap,
 } from 'lucide-react';
-import { INDIAN_LOCATIONS, type WeatherId } from '../data/locations';
+import { INDIAN_LOCATIONS } from '../data/locations';
 import { formatCP } from '../data/upgrades';
 import type { GameEngine } from '../engine/GameEngine';
-import { useGameStore, type LiveHUDData } from '../state/gameStore';
+import { useGameStore, type CameraMode, type LiveHUDData } from '../state/gameStore';
+import { SpeedometerCluster } from './SpeedometerCluster';
 
 interface DrivingHUDProps {
   hud: LiveHUDData;
   engineRef: React.MutableRefObject<GameEngine | null>;
 }
-
-const WEATHER_CYCLE: ('auto' | WeatherId)[] = [
-  'auto',
-  'sunny',
-  'sunset',
-  'night',
-  'monsoon',
-  'fog',
-  'snow',
-  'dust',
-];
 
 export function DrivingHUD({ hud, engineRef }: DrivingHUDProps) {
   const { chettiPoints, settings, setScreen, updateSettings } = useGameStore();
@@ -119,16 +109,30 @@ export function DrivingHUD({ hud, engineRef }: DrivingHUDProps) {
   }, [hud.playerX, hud.playerZ, hud.headingRad, hud.cops, hud.rivals, hud.checkpoint]);
 
   const cycleCamera = () => {
-    const modes = ['chase', 'hood', 'cockpit', 'orbit'] as const;
-    const next = modes[(modes.indexOf(settings.cameraMode) + 1) % modes.length];
+    const modes: CameraMode[] = ['3rd', '1st', '2nd', 'hood'];
+    const cur =
+      settings.cameraMode === ('chase' as unknown)
+        ? '3rd'
+        : settings.cameraMode === ('cockpit' as unknown)
+          ? '1st'
+          : settings.cameraMode;
+    const idx = modes.indexOf(cur);
+    const next = modes[(idx + 1) % modes.length];
     updateSettings({ cameraMode: next });
   };
 
-  const cycleWeather = () => {
-    const idx = WEATHER_CYCLE.indexOf(settings.weatherOverride);
-    const next = WEATHER_CYCLE[(idx + 1) % WEATHER_CYCLE.length];
-    engineRef.current?.setWeatherOverride(next);
-  };
+  const cameraLabel =
+    settings.cameraMode === ('chase' as unknown)
+      ? '3RD CAM'
+      : settings.cameraMode === ('cockpit' as unknown)
+        ? '1ST CAM'
+        : settings.cameraMode === '1st'
+          ? '1ST CAM'
+          : settings.cameraMode === '2nd'
+            ? '2ND CAM'
+            : settings.cameraMode === 'hood'
+              ? 'HOOD'
+              : '3RD CAM';
 
   const setInput = (patch: Partial<{ steer: number; throttle: number; brake: number; hb: boolean; nos: boolean }>) => {
     const eng = engineRef.current;
@@ -139,8 +143,6 @@ export function DrivingHUD({ hud, engineRef }: DrivingHUDProps) {
     if (patch.hb !== undefined) eng.input.touchHandbrake = patch.hb;
     if (patch.nos !== undefined) eng.input.touchNitro = patch.nos;
   };
-
-  const speedPct = Math.min(100, Math.round(hud.rpm * 100));
 
   return (
     <div className="pointer-events-none absolute inset-0 flex flex-col justify-between p-2.5 sm:p-4">
@@ -258,21 +260,20 @@ export function DrivingHUD({ hud, engineRef }: DrivingHUDProps) {
             <span className="text-xs font-black text-amber-300">{formatCP(chettiPoints)}</span>
           </div>
           <div className="flex flex-nowrap justify-end gap-1">
-            <button
-              onClick={cycleWeather}
-              className="glass-panel flex items-center gap-1 rounded-lg px-2 py-1 text-[10px] font-bold text-cyan-200 active:scale-95"
-              title="Change Weather"
+            <div
+              className="glass-panel flex items-center gap-1 rounded-lg px-2 py-1 text-[10px] font-bold text-cyan-200"
+              title="Dynamic Weather (Auto-Randomized)"
             >
               <CloudRain className="h-3 w-3" />
-              {settings.weatherOverride === 'auto' ? 'AUTO' : settings.weatherOverride.toUpperCase()}
-            </button>
+              {hud.weather.toUpperCase()}
+            </div>
             <button
               onClick={cycleCamera}
               className="glass-panel flex items-center gap-1 rounded-lg px-2 py-1 text-[10px] font-bold text-white active:scale-95"
               title="Cycle Camera"
             >
               <Camera className="h-3 w-3" />
-              {settings.cameraMode.toUpperCase()}
+              {cameraLabel}
             </button>
             <button
               onClick={() => engineRef.current?.triggerQuickPursuit()}
@@ -368,45 +369,18 @@ export function DrivingHUD({ hud, engineRef }: DrivingHUDProps) {
           )}
         </div>
 
-        {/* Center-Right Digital Speedo + RPM + NOS Gauge */}
-        <div className="glass-panel flex min-w-[160px] flex-col items-end rounded-2xl px-4 py-2 shadow-xl">
-          <div className="flex w-full items-baseline justify-between gap-3">
-            <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-xs font-black text-amber-300">
-              {hud.gear === -1 ? 'R' : `G${hud.gear}`}
-            </span>
-            <div className="text-right leading-none">
-              <span className="text-3xl font-black italic tracking-tight text-white sm:text-4xl">
-                {hud.speedKmh}
-              </span>
-              <span className="ml-1 text-[10px] font-bold text-slate-300">KM/H</span>
-            </div>
-          </div>
-          {/* RPM Bar */}
-          <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-slate-800">
-            <div
-              className="h-full transition-all duration-75"
-              style={{
-                width: `${speedPct}%`,
-                background:
-                  speedPct > 84
-                    ? '#ef4444'
-                    : speedPct > 60
-                      ? '#f5b301'
-                      : '#22d3ee',
-              }}
-            />
-          </div>
-          {/* NOS Bar */}
-          <div className="mt-1 flex w-full items-center gap-1.5">
-            <Zap className="h-3 w-3 text-cyan-400" />
-            <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-800">
-              <div
-                className="h-full bg-gradient-to-r from-cyan-400 to-blue-500"
-                style={{ width: `${Math.round(hud.nitro * 100)}%` }}
-              />
-            </div>
-          </div>
-        </div>
+        {/* Center-Right Realistic Dual-Dial Analog + LCD Car Speedometer Cluster */}
+        <SpeedometerCluster
+          speedKmh={hud.speedKmh}
+          rpm={hud.rpm}
+          gear={hud.gear}
+          nitro={hud.nitro}
+          nitroActive={hud.nitroActive}
+          drifting={hud.drifting}
+          offroad={hud.offroad}
+          lightsOn={hud.weather !== 'sunny'}
+          heatLevel={hud.heatLevel}
+        />
 
         {/* Right Pedals (NOS / DRIFT / BRAKE / GAS) */}
         <div className="pointer-events-auto flex items-end gap-1.5">

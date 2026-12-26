@@ -13,7 +13,7 @@ import {
 
 export type GraphicsQuality = 'low' | 'medium' | 'high' | 'ultra';
 export type ControlScheme = 'buttons' | 'wheel' | 'gyro';
-export type CameraMode = 'chase' | 'hood' | 'cockpit' | 'orbit';
+export type CameraMode = '3rd' | '1st' | '2nd' | 'hood';
 export type ScreenMode = 'title' | 'drive' | 'garage' | 'map' | 'settings';
 
 export interface CarConfig {
@@ -171,7 +171,7 @@ const DEFAULT_SETTINGS: GameSettings = {
   controlScheme: 'buttons',
   autoAccelerate: false,
   gyroSensitivity: 1.4,
-  cameraMode: 'chase',
+  cameraMode: '3rd',
   masterVolume: 0.75,
   engineVolume: 0.7,
   sfxVolume: 0.8,

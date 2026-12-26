@@ -1,40 +1,52 @@
 import * as THREE from 'three';
+import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { CarSpec } from '../../data/cars';
 import type { CarCustomization } from '../../data/upgrades';
 import { buildProceduralCar, type BuildCarOptions, type CarRig } from './CarMeshBuilder';
 
+const dracoLoader = new DRACOLoader();
+dracoLoader.setDecoderPath('./draco/');
+
 const gltfLoader = new GLTFLoader();
+gltfLoader.setDRACOLoader(dracoLoader);
+
 const sceneCache = new Map<string, THREE.Group>();
-let manifestModels: Set<string> | null = null;
-let manifestLoading: Promise<Set<string>> | null = null;
+
+interface ManifestData {
+  models?: string[];
+  aliases?: Record<string, string>;
+}
+
+let manifestData: ManifestData | null = null;
+let manifestLoading: Promise<ManifestData> | null = null;
 
 /**
  * Fetches `./models/cars/manifest.json` ONCE so we never trigger failing HEAD
  * requests or console ERR_ABORTED warnings for cars without external .glb files.
  */
-async function getAvailableModels(): Promise<Set<string>> {
-  if (manifestModels) return manifestModels;
+async function getManifest(): Promise<ManifestData> {
+  if (manifestData) return manifestData;
   if (!manifestLoading) {
     manifestLoading = fetch('./models/cars/manifest.json')
-      .then((res) => (res.ok ? res.json() : { models: [] }))
-      .then((json: { models?: string[] }) => {
-        const set = new Set<string>(json.models ?? []);
-        manifestModels = set;
-        return set;
+      .then((res) => (res.ok ? res.json() : { models: [], aliases: {} }))
+      .then((json: ManifestData) => {
+        manifestData = json;
+        return json;
       })
       .catch(() => {
-        manifestModels = new Set();
-        return manifestModels;
+        manifestData = { models: [], aliases: {} };
+        return manifestData;
       });
   }
   return manifestLoading;
 }
 
 /**
- * Loads an optional Google-Colab-baked high-detail .glb car model if listed in
- * `public/models/cars/manifest.json`, seamlessly falling back to our sculpted
- * multi-section lofted PBR CarMeshBuilder with zero console errors.
+ * Loads a photorealistic Draco-compressed .glb vehicle model listed in
+ * `public/models/cars/manifest.json` (preserving real rotating wheels,
+ * interior steering wheel, carbon fiber, leather, glass & headlights!).
+ * Falls back cleanly to our sculpted lofted CarMeshBuilder for other cars.
  */
 export async function loadVehicleRig(
   car: CarSpec,
@@ -44,12 +56,12 @@ export async function loadVehicleRig(
   const baseRig = buildProceduralCar(car, custom, options);
   if (options.isPolice) return baseRig;
 
-  const models = await getAvailableModels();
-  if (!models.has(car.id)) {
-    return baseRig;
-  }
+  const manifest = await getManifest();
+  const modelList = new Set(manifest.models ?? []);
+  const aliasUrl = manifest.aliases?.[car.id];
+  const url = aliasUrl || (modelList.has(car.id) ? car.visual.glbPath : null);
+  if (!url) return baseRig;
 
-  const url = car.visual.glbPath;
   try {
     let template = sceneCache.get(url);
     if (!template) {
@@ -59,46 +71,97 @@ export async function loadVehicleRig(
     }
 
     const cloned = template.clone(true);
+
+    // Orient Ferrari GLB (faces -Z in source -> rotate Y by PI to face +Z forward!)
+    if (url.includes('ferrari_458')) {
+      cloned.rotation.y = Math.PI;
+    }
+
+    // Scale precisely to match the car's physical length and sit flush on y=0 road deck
     const box = new THREE.Box3().setFromObject(cloned);
     const size = box.getSize(new THREE.Vector3());
-    const scale = car.visual.length / Math.max(0.1, size.z);
+    const maxHoriz = Math.max(size.x, size.z, 0.1);
+    const scale = car.visual.length / maxHoriz;
     cloned.scale.setScalar(scale);
-    const scaledBox = new THREE.Box3().setFromObject(cloned);
-    cloned.position.y = -scaledBox.min.y - baseRig.baseRideHeight;
 
+    const scaledBox = new THREE.Box3().setFromObject(cloned);
+    const center = scaledBox.getCenter(new THREE.Vector3());
+    cloned.position.x -= center.x;
+    cloned.position.z -= center.z;
+    cloned.position.y -= scaledBox.min.y + baseRig.baseRideHeight;
+
+    // Bind real materials (preserve carbon fiber, leather, brakes, glass, tires!)
     cloned.traverse((obj) => {
       if ((obj as THREE.Mesh).isMesh) {
         const mesh = obj as THREE.Mesh;
         mesh.castShadow = true;
         mesh.receiveShadow = true;
         const mat = mesh.material as THREE.MeshStandardMaterial;
-        const name = (mat?.name || mesh.name || '').toLowerCase();
-        if (name.includes('body') || name.includes('paint')) {
+        const mName = (mat?.name || '').toLowerCase();
+        const oName = (mesh.name || '').toLowerCase();
+
+        if (mName.includes('body_color') || oName === 'body' || mName.includes('paint')) {
           mesh.material = new THREE.MeshPhysicalMaterial({
             color: custom.paintColor,
-            metalness: custom.paintFinish === 'matte' ? 0.25 : 0.78,
-            roughness: custom.paintFinish === 'matte' ? 0.65 : 0.16,
-            clearcoat: custom.paintFinish === 'matte' ? 0.12 : 1.0,
-            clearcoatRoughness: 0.05,
-            envMapIntensity: 1.4,
+            metalness: custom.paintFinish === 'matte' ? 0.25 : 0.72,
+            roughness: custom.paintFinish === 'matte' ? 0.62 : 0.12,
+            clearcoat: custom.paintFinish === 'matte' ? 0.1 : 1.0,
+            clearcoatRoughness: 0.04,
+            envMapIntensity: 1.55,
           });
-        } else if (name.includes('glass')) {
+        } else if (mName.includes('glass_gray') || mName.includes('glass')) {
           mesh.material = new THREE.MeshPhysicalMaterial({
-            color: 0x060b14,
-            roughness: 0.05,
-            metalness: 0.45,
+            color: 0x050912,
+            roughness: 0.04,
+            metalness: 0.25,
             transparent: true,
-            opacity: 0.82,
+            opacity: 0.56,
             clearcoat: 1.0,
+            envMapIntensity: 1.85,
           });
+        } else if (mName.includes('taillight') || oName.includes('lights_red')) {
+          mesh.material = baseRig.brakeLightMat;
+        } else if (mName.includes('projector') || oName === 'lights') {
+          mesh.material = baseRig.headlightMat;
         }
       }
     });
 
+    // Replace procedural body & procedural wheels with real GLB geometry
+    const realFL = cloned.getObjectByName('wheel_fl');
+    const realFR = cloned.getObjectByName('wheel_fr');
+    const realRL = cloned.getObjectByName('wheel_rl');
+    const realRR = cloned.getObjectByName('wheel_rr');
+    const realSW = cloned.getObjectByName('steering_wheel');
+
     baseRig.chassisGroup.clear();
     baseRig.chassisGroup.add(cloned);
+
+    if (realFL && realFR && realRL && realRR) {
+      // Hide procedural duplicate wheels since real high-poly wheels are baked inside the GLB!
+      for (const pw of baseRig.wheels) pw.visible = false;
+      const wrap = (node: THREE.Object3D): THREE.Group => {
+        node.rotation.order = 'YXZ';
+        return node as THREE.Group;
+      };
+      baseRig.wheels = [wrap(realFL), wrap(realFR), wrap(realRL), wrap(realRR)];
+      baseRig.wheelMeshes = [wrap(realFL), wrap(realFR), wrap(realRL), wrap(realRR)];
+    }
+
+    if (realSW) {
+      baseRig.steeringWheelMesh = realSW as THREE.Group;
+    }
+
+    // Re-attach bloom-ready NOS exhaust flames cleanly at rear of real model
+    const rearHalf = car.visual.length * 0.5;
+    for (const fl of baseRig.nitroFlames) {
+      fl.position.set(fl.position.x, 0.20, -rearHalf - 0.52);
+      baseRig.chassisGroup.add(fl);
+    }
+
     return baseRig;
-  } catch {
+  } catch (err) {
+    console.warn('GLB vehicle fallback:', url, err);
     return baseRig;
   }
 }

@@ -19,10 +19,21 @@
   - Climbing through sports coupes, luxury super-SUVs, supercars, and hypercars up to **`Bugatto Chiro Super Sport`** & **`Koenigs Jeskoo Absolut`**
 - **Seamless Open World Across 14 Indian Cities & States:**  
   `Delhi` · `Gurgaon` · `Mumbai` · `Shimla` · `Dehradun` · `Goa` · `Ladakh` · `Punjab` · `Jaipur` · `Kashmir` · `Chennai` · `Jagannath` · `Kolkata` · `Sikkim` — linked by ~24 km of paved highways, glowing NH-1 overhead gantry signs, iconic landmarks, sloped embankments, and cat's-eye road reflectors
-- **Underground Studio Showroom & Realism Pipeline:**
+- **Photorealistic Open-World Pipeline:**
   - Dedicated rotating turntable showroom with gold/cyan halo rings, overhead LED softboxes & 3-point lighting for Title & Garage (supports drag-to-orbit and live preview of *all* 51 cars)
-  - Subtle `UnrealBloomPass` post-processing, HDR-style sky/studio PMREM reflections, multi-section lofted 3D car hulls, `LatheGeometry` curved tires, deep concave multi-spoke alloy rims, drilled rotors & painted calipers
-  - **Google Colab T4 GPU 2K PBR Textures** (`public/textures/`) — `nh1_asphalt_2k.png`, `nh1_asphalt_normal_2k.png`, and `nh1_monsoon_roughness_2k.png`
+  - Subtle `UnrealBloomPass` post-processing, real **Poly Haven CC0 1K HDRIs** (`RGBELoader` + `PMREMGenerator` photographic skyboxes & clearcoat reflections), **Poly Haven CC0 1K photographed PBR textures** (asphalt + terrain + rock), Draco-compressed **real Ferrari 458 3D model** (`ferrari_458_real.glb`, offline WASM decoder), plus multi-section lofted 3D car hulls, `LatheGeometry` curved tires, deep concave multi-spoke alloy rims, drilled rotors & painted calipers
+  - **Authentic Indian Police PCR interceptors** (Delhi Police white/navy/red livery, circular crest emblem, `DIAL 112`, heavy-duty front steel bullbar, alternating Red/White/Blue LED roof lightbar + PA speaker, radio whip antenna, rear yellow/red chevrons)
+  - **Dual-Dial Analog Car Speedometer Cluster** (0–9k RPM tachometer, 0–360 km/h speedometer, center LCD gear/NOS/warning strip) & **1st / 2nd / 3rd Person + Hood Camera Switching**
+  - **Auto-Randomized Weather & Day/Night** (engine shifts weather & lighting automatically every 45–80 s by Indian biome — no manual override)
+  - **Solid Highway Guardrail Barrier Collisions & Anti-Sinking Continuous Spline Projection**
+  - **Adaptive 1080p / 4K 60 FPS Mobile DPR Scaler**
+
+---
+
+## Asset Credits
+
+- **`ferrari_458_real.glb`** — *Ferrari 458 Italia* model by **vicent091036** via [`mrdoob/three.js`](https://github.com/mrdoob/three.js/tree/dev/examples/models/gltf) (CC BY 4.0)
+- **HDRIs & PBR Textures** (`kloofendal_48d_partly_cloudy_puresky`, `venice_sunset`, `rogland_clear_night`, `overcast_soil_puresky`, `snow_field_2_puresky`, `asphalt_02`, `aerial_grass_rock`, `rock_boulder_dry`) — [Poly Haven](https://polyhaven.com/) (CC0 Public Domain)
 - **Unified `Chetti Point (CP)` Economy & Full Garage:**
   - 7 performance upgrade categories (5 levels each), 24 paints/finishes, 6 rims, 6 spoilers, 8 neon underglows, 4 glass tints, and 20 Indian RTO state plates (`DL 3C`, `HR 26`, `MH 01`, `LA 01`, `OD 02`, `SK 01`, etc.)
 - **7 Dynamic Weather Conditions** (`Sunny`, `Sunset`, `Night`, `Monsoon`, `Fog`, `Snow`, `Dust`) with real tire-grip modifiers, night starfield/moon, wet-road puddle sheen, and manual HUD override

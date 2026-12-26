@@ -63,15 +63,39 @@ export class WorldBuilder {
     geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     geo.computeVertexNormals();
 
-    const mesh = new THREE.Mesh(
-      geo,
-      new THREE.MeshStandardMaterial({
-        vertexColors: true,
-        map: createTerrainDetailTexture(),
-        roughness: 0.92,
-        metalness: 0.03,
-      })
-    );
+    const tLoader = new THREE.TextureLoader();
+    const terrainMap = createTerrainDetailTexture();
+    const terrainMat = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      map: terrainMap,
+      normalScale: new THREE.Vector2(0.85, 0.85),
+      roughness: 0.90,
+      metalness: 0.04,
+    });
+    const configureGround = (t: THREE.Texture, srgb = false) => {
+      t.wrapS = THREE.RepeatWrapping;
+      t.wrapT = THREE.RepeatWrapping;
+      t.repeat.set(120, 120);
+      if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+      t.anisotropy = 6;
+    };
+    tLoader.load('./textures/pbr/terrain_diffuse.jpg', (t) => {
+      configureGround(t, true);
+      terrainMat.map = t;
+      terrainMat.needsUpdate = true;
+    });
+    tLoader.load('./textures/pbr/terrain_nor_gl.jpg', (t) => {
+      configureGround(t, false);
+      terrainMat.normalMap = t;
+      terrainMat.needsUpdate = true;
+    });
+    tLoader.load('./textures/pbr/terrain_rough.jpg', (t) => {
+      configureGround(t, false);
+      terrainMat.roughnessMap = t;
+      terrainMat.needsUpdate = true;
+    });
+
+    const mesh = new THREE.Mesh(geo, terrainMat);
     mesh.receiveShadow = true;
     this.root.add(mesh);
   }
@@ -126,8 +150,8 @@ export class WorldBuilder {
     ctx.fillText(city.toUpperCase(), 268, 62);
 
     ctx.fillStyle = '#fde047';
-    ctx.font = '700 24px sans-serif';
-    ctx.fillText(`↑ ${state.toUpperCase()}  ·  NH-1 UNDERGROUND`, 268, 114);
+    ctx.font = '700 18px sans-serif';
+    ctx.fillText(`↑ ${state.toUpperCase()}  ·  NH-1 UNDERGROUND`, 268, 114, 430);
 
     const tex = new THREE.CanvasTexture(c);
     tex.colorSpace = THREE.SRGBColorSpace;
@@ -187,6 +211,7 @@ export class WorldBuilder {
         const lx = s.x + rx * side * (r.width / 2 + 1.4);
         const lz = s.z + rz * side * (r.width / 2 + 1.4);
         const ly = s.y + ROAD_DECK_OFFSET;
+        if (this.roads.isPointInOtherRoad(lx, lz, r.id, 4.5)) continue; // keep intersections free of poles!
 
         dummy.position.set(lx, ly + 4.2, lz);
         dummy.rotation.set(0, 0, 0);
@@ -393,19 +418,29 @@ export class WorldBuilder {
         dummy.scale.set(s, s, s);
         dummy.updateMatrix();
         trunkMats.push(dummy.matrix.clone());
-        dummy.position.set(x, y + 9.2 * s, z);
-        dummy.updateMatrix();
-        pineTopMats.push(dummy.matrix.clone());
+        // 3-tier layered Himalayan pine / deodar silhouette
+        for (let tier = 0; tier < 3; tier++) {
+          const ts = 1.0 - tier * 0.24;
+          dummy.position.set(x, y + (6.6 + tier * 3.0) * s, z);
+          dummy.scale.set(s * ts, s * (0.72 - tier * 0.08), s * ts);
+          dummy.updateMatrix();
+          pineTopMats.push(dummy.matrix.clone());
+        }
       } else if (z > 760) {
         dummy.position.set(x, y + 5.2 * s, z);
         dummy.rotation.set(0.06, Math.random() * Math.PI * 2, 0);
-        dummy.scale.set(s * 0.75, s * 1.5, s * 0.75);
+        dummy.scale.set(s * 0.72, s * 1.55, s * 0.72);
         dummy.updateMatrix();
         trunkMats.push(dummy.matrix.clone());
-        dummy.position.set(x, y + 11.2 * s, z);
-        dummy.scale.set(s * 1.2, s * 0.45, s * 1.2);
-        dummy.updateMatrix();
-        palmTopMats.push(dummy.matrix.clone());
+        // Multi-frond organic coastal palm crown
+        for (let f = 0; f < 3; f++) {
+          const ang = (f * Math.PI * 2) / 3 + Math.random() * 0.4;
+          dummy.position.set(x + Math.cos(ang) * 1.2 * s, y + 10.6 * s, z + Math.sin(ang) * 1.2 * s);
+          dummy.rotation.set(0.28, ang, 0.22);
+          dummy.scale.set(s * 0.92, s * 0.30, s * 0.52);
+          dummy.updateMatrix();
+          palmTopMats.push(dummy.matrix.clone());
+        }
       } else if (Math.random() < 0.42) {
         dummy.position.set(x, y + 1.8 * s, z);
         dummy.rotation.set(Math.random(), Math.random() * Math.PI * 2, 0);
@@ -413,14 +448,18 @@ export class WorldBuilder {
         dummy.updateMatrix();
         boulderMats.push(dummy.matrix.clone());
       } else {
-        dummy.position.set(x, y + 3.2 * s, z);
+        dummy.position.set(x, y + 3.0 * s, z);
         dummy.rotation.set(0, Math.random() * Math.PI * 2, 0);
-        dummy.scale.set(s, s, s);
+        dummy.scale.set(s * 0.85, s * 0.9, s * 0.85);
         dummy.updateMatrix();
         trunkMats.push(dummy.matrix.clone());
-        dummy.position.set(x, y + 8.6 * s, z);
-        dummy.updateMatrix();
-        pineTopMats.push(dummy.matrix.clone());
+        // Full leafy Indian banyan/neem canopy (3 overlapping spheres/clusters)
+        for (let c = 0; c < 2; c++) {
+          dummy.position.set(x + (c === 0 ? 0 : 1.1 * s), y + (7.2 + c * 1.4) * s, z + (c === 0 ? 0 : -0.9 * s));
+          dummy.scale.set(s * (0.95 - c * 0.22), s * (0.68 - c * 0.1), s * (0.95 - c * 0.22));
+          dummy.updateMatrix();
+          palmTopMats.push(dummy.matrix.clone());
+        }
       }
     }
 
@@ -443,13 +482,28 @@ export class WorldBuilder {
       pineTopMats
     );
     addInst(
-      new THREE.DodecahedronGeometry(4.8, 0),
-      new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.82 }),
+      new THREE.IcosahedronGeometry(4.6, 1),
+      new THREE.MeshStandardMaterial({ color: 0x166534, roughness: 0.86 }),
       palmTopMats
     );
+    const boulderMat = new THREE.MeshStandardMaterial({ color: 0xb4846c, roughness: 0.94 });
+    const bLoader = new THREE.TextureLoader();
+    bLoader.load('./textures/pbr/cliff_diffuse.jpg', (t) => {
+      t.wrapS = THREE.RepeatWrapping;
+      t.wrapT = THREE.RepeatWrapping;
+      t.colorSpace = THREE.SRGBColorSpace;
+      boulderMat.map = t;
+      boulderMat.needsUpdate = true;
+    });
+    bLoader.load('./textures/pbr/cliff_nor_gl.jpg', (t) => {
+      t.wrapS = THREE.RepeatWrapping;
+      t.wrapT = THREE.RepeatWrapping;
+      boulderMat.normalMap = t;
+      boulderMat.needsUpdate = true;
+    });
     addInst(
-      new THREE.DodecahedronGeometry(4.8, 0),
-      new THREE.MeshStandardMaterial({ color: 0x9a3412, roughness: 0.95 }),
+      new THREE.DodecahedronGeometry(4.8, 1),
+      boulderMat,
       boulderMats
     );
 

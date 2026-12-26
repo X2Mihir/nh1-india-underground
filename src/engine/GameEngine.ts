@@ -27,10 +27,10 @@ const QUALITY_CONFIG: Record<
   GraphicsQuality,
   { dpr: number; shadow: number; particles: number; traffic: number; bloom: boolean }
 > = {
-  low: { dpr: 0.75, shadow: 0, particles: 0.25, traffic: 6, bloom: false },
-  medium: { dpr: 1.0, shadow: 512, particles: 0.5, traffic: 10, bloom: true },
-  high: { dpr: 1.25, shadow: 1024, particles: 0.85, traffic: 14, bloom: true },
-  ultra: { dpr: 1.5, shadow: 2048, particles: 1.0, traffic: 18, bloom: true },
+  low: { dpr: 0.85, shadow: 0, particles: 0.3, traffic: 6, bloom: false },
+  medium: { dpr: 1.25, shadow: 1024, particles: 0.6, traffic: 10, bloom: true },
+  high: { dpr: 1.75, shadow: 2048, particles: 0.9, traffic: 14, bloom: true },
+  ultra: { dpr: 2.5, shadow: 2048, particles: 1.0, traffic: 18, bloom: true },
 };
 
 interface ActiveEventState {
@@ -83,7 +83,12 @@ export class GameEngine {
   private fpsAccum = 0;
   private fpsFrames = 0;
   private currentFps = 60;
+  private dynamicDprScale = 1.0;
+  private scalerTimer = 0;
+  private targetBaseDpr = 1.75;
   private distAccumM = 0;
+  private weatherTimer = 45 + Math.random() * 35;
+  private activeWeatherId: WeatherId = 'sunset';
   private smokeTimer = 0;
   private useBloom = true;
   private cleanupInput: (() => void) | null = null;
@@ -115,7 +120,7 @@ export class GameEngine {
     // Subtle cinematic Bloom Post-Processing
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
-    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.36, 0.42, 0.86);
+    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.22, 0.32, 1.08);
     this.composer.addPass(this.bloomPass);
     this.composer.addPass(new OutputPass());
 
@@ -252,14 +257,14 @@ export class GameEngine {
       this.studioGroup.add(strip);
     }
 
-    // 3-Point Automotive Studio Lighting Rig
-    const keyLight = new THREE.DirectionalLight(0xffffff, 3.0);
+    // 3-Point Automotive Studio Lighting Rig (bright crisp showcase lighting!)
+    const keyLight = new THREE.DirectionalLight(0xffffff, 3.6);
     keyLight.position.set(8, 10, 9);
-    const fillLight = new THREE.PointLight(0x7dd3fc, 2.6, 26);
+    const fillLight = new THREE.PointLight(0x7dd3fc, 3.4, 28);
     fillLight.position.set(-7, 3.5, 5);
-    const rimLight = new THREE.PointLight(0xfde68a, 2.8, 26);
+    const rimLight = new THREE.PointLight(0xfde68a, 3.2, 28);
     rimLight.position.set(6, 3.2, -7);
-    const ambient = new THREE.AmbientLight(0x334155, 0.9);
+    const ambient = new THREE.AmbientLight(0x475569, 1.25);
     this.studioGroup.add(keyLight, fillLight, rimLight, ambient);
 
     this.scene.add(this.studioGroup);
@@ -284,8 +289,14 @@ export class GameEngine {
   private handleShortcut(code: string): void {
     const st = useGameStore.getState();
     if (code === 'KeyC') {
-      const modes = ['chase', 'hood', 'cockpit', 'orbit'] as const;
-      const idx = modes.indexOf(st.settings.cameraMode);
+      const modes = ['3rd', '1st', '2nd', 'hood'] as const;
+      const cur =
+        st.settings.cameraMode === ('chase' as unknown)
+          ? '3rd'
+          : st.settings.cameraMode === ('cockpit' as unknown)
+            ? '1st'
+            : st.settings.cameraMode;
+      const idx = modes.indexOf(cur);
       st.updateSettings({ cameraMode: modes[(idx + 1) % modes.length] });
     } else if (code === 'KeyR' && st.screen === 'drive') {
       this.resetCarOnRoad();
@@ -311,7 +322,9 @@ export class GameEngine {
 
   public applyQualityPreset(q: GraphicsQuality): void {
     const cfg = QUALITY_CONFIG[q] ?? QUALITY_CONFIG.high;
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, cfg.dpr));
+    this.targetBaseDpr = Math.min(window.devicePixelRatio || 1, cfg.dpr);
+    this.dynamicDprScale = 1.0;
+    this.renderer.setPixelRatio(Math.max(0.7, this.targetBaseDpr));
     this.useBloom = cfg.bloom;
     this.sunLight.castShadow = cfg.shadow > 0;
     if (cfg.shadow > 0) {
@@ -378,6 +391,22 @@ export class GameEngine {
     }
   }
 
+  private pickRandomWeatherForLocation(loc: { biome: string; defaultWeather: WeatherId }): WeatherId {
+    const byBiome: Record<string, WeatherId[]> = {
+      himalayas: ['snow', 'fog', 'sunny', 'night', 'sunset'],
+      plains: ['sunny', 'sunset', 'night', 'monsoon', 'fog'],
+      deccan: ['dust', 'sunny', 'sunset', 'night', 'monsoon'],
+      ghats: ['monsoon', 'fog', 'sunset', 'night', 'sunny'],
+      coastal: ['sunset', 'night', 'monsoon', 'sunny'],
+    };
+    const pool = (byBiome[loc.biome] ?? ['sunny', 'sunset', 'night', 'monsoon']).filter(
+      (w) => w !== this.activeWeatherId
+    );
+    const chosen = pool[Math.floor(Math.random() * pool.length)] ?? loc.defaultWeather;
+    this.activeWeatherId = chosen;
+    return chosen;
+  }
+
   public teleportToCity(cityId: string): void {
     const loc = LOCATION_BY_ID[cityId] ?? LOCATION_BY_ID.delhi;
     const hit = this.roads.nearestRoadPoint(loc.x, loc.z, 320);
@@ -390,9 +419,11 @@ export class GameEngine {
       this.playerRig.root.position.set(sx, sy, sz);
       this.playerRig.root.rotation.set(0, heading, 0);
     }
-    const wOverride = useGameStore.getState().settings.weatherOverride;
-    if (wOverride === 'auto') this.weather.applyImmediate(loc.defaultWeather);
-    this.showToast(`${loc.name.toUpperCase()} — ${loc.state.toUpperCase()}`, loc.color);
+    // Always randomized automatically by the game (never user-controlled)
+    const nextW = this.pickRandomWeatherForLocation(loc);
+    this.weather.applyImmediate(nextW);
+    this.weatherTimer = 45 + Math.random() * 35;
+    this.showToast(`${loc.name.toUpperCase()} — ${nextW.toUpperCase()}`, loc.color);
   }
 
   public resetCarOnRoad(): void {
@@ -420,9 +451,6 @@ export class GameEngine {
     this.traffic.clearRacers();
     this.police.resetAll();
     this.teleportToCity(event.locationId);
-
-    const wOverride = useGameStore.getState().settings.weatherOverride;
-    if (wOverride === 'auto') this.weather.applyImmediate(event.weather);
 
     const route = this.roads.getRoutePoints(event.locationId, event.targetLocationId);
     this.activeEvent = {
@@ -491,6 +519,22 @@ export class GameEngine {
       this.currentFps = Math.round(this.fpsFrames / this.fpsAccum);
       this.fpsAccum = 0;
       this.fpsFrames = 0;
+
+      // Adaptive 1080p/4K 60 FPS mobile DPR scaler
+      this.scalerTimer += 0.5;
+      if (this.scalerTimer >= 2.0) {
+        this.scalerTimer = 0;
+        let nextScale = this.dynamicDprScale;
+        if (this.currentFps < 48 && this.dynamicDprScale > 0.65) {
+          nextScale = Math.max(0.65, this.dynamicDprScale - 0.08);
+        } else if (this.currentFps >= 57 && this.dynamicDprScale < 1.0) {
+          nextScale = Math.min(1.0, this.dynamicDprScale + 0.06);
+        }
+        if (Math.abs(nextScale - this.dynamicDprScale) > 0.01) {
+          this.dynamicDprScale = nextScale;
+          this.renderer.setPixelRatio(Math.max(0.7, this.targetBaseDpr * nextScale));
+        }
+      }
     }
 
     const st = useGameStore.getState();
@@ -523,21 +567,36 @@ export class GameEngine {
         raining: false,
         muted: true,
       });
-      this.garageAngle += rawDt * (st.screen === 'garage' ? 0.34 : 0.24);
-      const radius = st.screen === 'garage' ? 5.9 : 6.8;
-      const offsetX = st.screen === 'garage' ? -0.9 : 0;
+      this.garageAngle += rawDt * (st.screen === 'garage' ? 0.32 : 0.24);
+      const radius = st.screen === 'garage' ? 7.2 : 6.4;
+      const camX = STUDIO_ORIGIN.x + Math.sin(this.garageAngle) * radius;
+      const camZ = STUDIO_ORIGIN.z + Math.cos(this.garageAngle) * radius;
+      // Camera-right vector (angle-independent!) shifts look target RIGHT so the car stays LEFT of the Garage panel!
+      const camRightX = Math.cos(this.garageAngle);
+      const camRightZ = -Math.sin(this.garageAngle);
+      const shiftRight = st.screen === 'garage' ? 1.85 : 0;
       this.camera.position.set(
-        STUDIO_ORIGIN.x + Math.sin(this.garageAngle) * radius + offsetX,
-        STUDIO_ORIGIN.y + (st.screen === 'garage' ? 1.85 : 2.15),
-        STUDIO_ORIGIN.z + Math.cos(this.garageAngle) * radius
+        camX + camRightX * shiftRight,
+        STUDIO_ORIGIN.y + (st.screen === 'garage' ? 1.9 : 2.05),
+        camZ + camRightZ * shiftRight
       );
-      this.camera.lookAt(STUDIO_ORIGIN.x, STUDIO_ORIGIN.y + 0.92, STUDIO_ORIGIN.z);
+      this.camera.lookAt(
+        STUDIO_ORIGIN.x + camRightX * shiftRight,
+        STUDIO_ORIGIN.y + 0.72,
+        STUDIO_ORIGIN.z + camRightZ * shiftRight
+      );
       this.camera.fov += (46 - this.camera.fov) * 0.1;
       this.camera.updateProjectionMatrix();
     } else {
       const nearestLoc = getNearestLocation(this.physics.x, this.physics.z);
-      if (st.settings.weatherOverride === 'auto' && !this.activeEvent) {
-        this.weather.setWeather(nearestLoc.defaultWeather);
+      if (!this.activeEvent) {
+        this.weatherTimer -= rawDt;
+        if (this.weatherTimer <= 0) {
+          const nextW = this.pickRandomWeatherForLocation(nearestLoc);
+          this.weather.setWeather(nextW);
+          this.weatherTimer = 45 + Math.random() * 35;
+          this.showToast(`WEATHER SHIFT: ${nextW.toUpperCase()}`, '#38bdf8');
+        }
       }
       const thunder = this.weather.update(
         rawDt,
@@ -821,35 +880,55 @@ export class GameEngine {
   private updateDrivingCamera(dt: number, mode: string, nitroActive: boolean): void {
     const fx = Math.sin(this.physics.heading);
     const fz = Math.cos(this.physics.heading);
+    const rx = Math.cos(this.physics.heading);
+    const rz = -Math.sin(this.physics.heading);
+    const normMode = mode === 'cockpit' ? '1st' : mode === 'chase' ? '3rd' : mode;
 
-    if (mode === 'hood' && this.playerRig) {
+    if (normMode === 'hood' && this.playerRig) {
       const a = this.playerRig.hoodAnchor;
       this.camera.position.set(this.physics.x + fx * a.z, this.physics.y + a.y, this.physics.z + fz * a.z);
-      this.camera.lookAt(this.physics.x + fx * 30, this.physics.y + 0.85, this.physics.z + fz * 30);
-    } else if (mode === 'cockpit' && this.playerRig) {
+      this.camera.lookAt(this.physics.x + fx * 30, this.physics.y + 0.92, this.physics.z + fz * 30);
+    } else if (normMode === '1st' && this.playerRig) {
+      // 1st-Person Cockpit Camera (clear view over hood + steering wheel centered below!)
       const a = this.playerRig.cockpitAnchor;
-      this.camera.position.set(this.physics.x + fx * a.z, this.physics.y + a.y, this.physics.z + fz * a.z);
-      this.camera.lookAt(this.physics.x + fx * 28, this.physics.y + a.y - 0.1, this.physics.z + fz * 28);
-    } else if (mode === 'orbit') {
-      const ang = this.elapsed * 0.45 + this.physics.heading;
       this.camera.position.set(
-        this.physics.x - Math.sin(ang) * 9.2,
-        this.physics.y + 3.9,
-        this.physics.z - Math.cos(ang) * 9.2
+        this.physics.x + fx * (a.z + 0.14) + rx * (a.x * 0.55),
+        this.physics.y + a.y + 0.28,
+        this.physics.z + fz * (a.z + 0.14) + rz * (a.x * 0.55)
       );
-      this.camera.lookAt(this.physics.x, this.physics.y + 1.0, this.physics.z);
+      this.camera.lookAt(
+        this.physics.x + fx * 30,
+        this.physics.y + a.y + 0.04,
+        this.physics.z + fz * 30
+      );
+    } else if (normMode === '2nd') {
+      // 2nd-Person Cinematic Hero Camera (front-side angle looking back at headlights & pursuing police!)
+      const targetPos = new THREE.Vector3(
+        this.physics.x + fx * 6.8 + rx * 2.2,
+        this.physics.y + 1.65,
+        this.physics.z + fz * 6.8 + rz * 2.2
+      );
+      this.camera.position.lerp(targetPos, Math.min(1, dt * 11));
+      this.camera.lookAt(this.physics.x - fx * 3.0, this.physics.y + 0.85, this.physics.z - fz * 3.0);
     } else {
-      const backDist = 7.0 + Math.min(2.4, this.physics.speedKmh * 0.008) + (nitroActive ? 1.0 : 0);
+      // 3rd-Person Dynamic NFS Chase Camera (locked vertical floor so road never clips up!)
+      const backDist = 6.9 + Math.min(2.4, this.physics.speedKmh * 0.008) + (nitroActive ? 1.0 : 0);
       const targetPos = new THREE.Vector3(
         this.physics.x - fx * backDist,
-        this.physics.y + 2.65,
+        this.physics.y + 2.55,
         this.physics.z - fz * backDist
       );
-      this.camera.position.lerp(targetPos, Math.min(1, dt * 8.5));
+      this.camera.position.lerp(targetPos, Math.min(1, dt * 10.5));
+      if (this.camera.position.y < this.physics.y + 1.35) {
+        this.camera.position.y = this.physics.y + 1.35;
+      }
       this.camera.lookAt(this.physics.x + fx * 10, this.physics.y + 1.05, this.physics.z + fz * 10);
     }
 
-    const targetFov = 58 + Math.min(18, this.physics.speedKmh * 0.048) + (nitroActive ? 7 : 0);
+    const targetFov =
+      normMode === '1st'
+        ? 68 + Math.min(12, this.physics.speedKmh * 0.035)
+        : 58 + Math.min(18, this.physics.speedKmh * 0.048) + (nitroActive ? 7 : 0);
     this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, dt * 6);
     this.camera.updateProjectionMatrix();
   }

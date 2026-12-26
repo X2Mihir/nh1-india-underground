@@ -1,5 +1,4 @@
 import { RotateCcw, Sparkles, X } from 'lucide-react';
-import type { WeatherId } from '../data/locations';
 import type { GameEngine } from '../engine/GameEngine';
 import { useGameStore, type ControlScheme, type GraphicsQuality } from '../state/gameStore';
 
@@ -79,28 +78,9 @@ export function SettingsModal({ engineRef, onClose }: SettingsModalProps) {
             </div>
           </div>
 
-          {/* Weather override */}
-          <div>
-            <div className="mb-1 text-[10px] font-black tracking-widest text-slate-300">
-              WEATHER OVERRIDE
-            </div>
-            <div className="flex flex-wrap gap-1">
-              {(['auto', 'sunny', 'sunset', 'night', 'monsoon', 'fog', 'snow', 'dust'] as ('auto' | WeatherId)[]).map(
-                (w) => (
-                  <button
-                    key={w}
-                    onClick={() => engineRef.current?.setWeatherOverride(w)}
-                    className={`rounded-md px-2.5 py-1 text-[10px] font-black uppercase ${
-                      settings.weatherOverride === w
-                        ? 'bg-emerald-400 text-slate-950'
-                        : 'bg-slate-800 text-slate-200'
-                    }`}
-                  >
-                    {w}
-                  </button>
-                )
-              )}
-            </div>
+          {/* Dynamic Randomized Weather Info (user cannot override) */}
+          <div className="rounded-xl border border-cyan-500/25 bg-cyan-950/30 px-3 py-2 text-[10px] text-cyan-200">
+            <span className="font-black text-cyan-300">WEATHER & DAY/NIGHT:</span> Automatically randomized by the game engine every 45–80 seconds based on your current Indian biome.
           </div>
 
           {/* Toggles */}

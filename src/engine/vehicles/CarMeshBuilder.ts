@@ -13,6 +13,7 @@ export interface CarRig {
   headlightMat: THREE.MeshStandardMaterial;
   nitroFlames: THREE.Mesh[];
   underglowMesh: THREE.Mesh;
+  steeringWheelMesh?: THREE.Group;
   beaconGroup?: THREE.Group;
   beaconRedMat?: THREE.MeshBasicMaterial;
   beaconBlueMat?: THREE.MeshBasicMaterial;
@@ -175,14 +176,21 @@ function getLoftStations(arch: CarArchetype): BodyStation[] {
  * Produces real curved automotive bodywork with inward cabin tumblehome, wide hips,
  * arched roof crown, and crisp smooth shading!
  */
-function buildLoftedHull(stations: BodyStation[], length: number, width: number, bodyH: number): THREE.BufferGeometry {
+function buildLoftedHull(
+  stations: BodyStation[],
+  length: number,
+  width: number,
+  bodyH: number,
+  arch: CarArchetype
+): THREE.BufferGeometry {
   const halfL = length / 2;
   const halfW = width / 2;
   const ringVerts = 12; // vertices around each cross-section loop
 
   const positions: number[] = [];
   const uvs: number[] = [];
-  const indices: number[] = [];
+  const paintIndices: number[] = [];
+  const glassIndices: number[] = [];
 
   const getRingPoints = (st: BodyStation): [number, number, number][] => {
     const z = st.z * halfL;
@@ -197,12 +205,11 @@ function buildLoftedHull(stations: BodyStation[], length: number, width: number,
     const yUpper = ym + (yt - ym) * 0.55;
     const wUpper = wm + (wt - wm) * 0.62;
 
-    // Counter-clockwise loop around +Z forward axis so normals point OUTWARD
     return [
       [0, yb, z],                       // 0 bottom center
       [wb * 0.85, yb + 0.01, z],        // 1 bottom right
       [wb, yMidLow, z],                 // 2 lower rocker right
-      [wm, ym, z],                      // 3 shoulder / belt right (widest!)
+      [wm, ym, z],                      // 3 shoulder / belt right
       [wUpper, yUpper, z],              // 4 upper pillar / greenhouse right
       [wt, yt, z],                      // 5 roof rail right
       [0, yt + cr, z],                  // 6 roof crown center
@@ -223,24 +230,42 @@ function buildLoftedHull(stations: BodyStation[], length: number, width: number,
     }
   }
 
+  // Classify each quad face directly on the hull as paint (0) or glass (1) — ZERO clipping or z-fighting!
+  const isBoxyArch = arch === 'tallboy-hatch' || arch === 'offroad-box-suv';
   for (let s = 0; s < stations.length - 1; s++) {
     const a = s * ringVerts;
     const b = (s + 1) * ringVerts;
+    const zMid = (stations[s].z + stations[s + 1].z) * 0.5;
+    const slopeDelta = stations[s + 1].yTop - stations[s].yTop;
+
+    const isFrontGlassSeg = slopeDelta < -0.14 && zMid > 0.08 && zMid < 0.62;
+    const isRearGlassSeg = slopeDelta > 0.14 && zMid < -0.22;
+    const isSideGlassSeg = isBoxyArch
+      ? zMid > -0.88 && zMid < 0.30
+      : zMid > -0.62 && zMid < 0.24;
+
     for (let r = 0; r < ringVerts; r++) {
       const rn = (r + 1) % ringVerts;
-      indices.push(a + r, a + rn, b + r);
-      indices.push(a + rn, b + rn, b + r);
+      const isSideFace = r === 3 || r === 4 || r === 7 || r === 8;
+      const isTopFace = r === 5 || r === 6;
+      const isGlass =
+        (isFrontGlassSeg && (isSideFace || isTopFace)) ||
+        (isRearGlassSeg && (isSideFace || isTopFace)) ||
+        (isSideGlassSeg && isSideFace && !isFrontGlassSeg && !isRearGlassSeg);
+      const bucket = isGlass ? glassIndices : paintIndices;
+      bucket.push(a + r, a + rn, b + r);
+      bucket.push(a + rn, b + rn, b + r);
     }
   }
 
-  // Cap rear (s = 0) and front (s = last) cleanly
+  // Cap rear (s = 0) and front (s = last) cleanly as paint
   const rearCenterIdx = positions.length / 3;
   const r0 = stations[0];
   positions.push(0, ((r0.yBot + r0.yTop) / 2) * bodyH, r0.z * halfL);
   uvs.push(0.5, 0);
   for (let r = 0; r < ringVerts; r++) {
     const rn = (r + 1) % ringVerts;
-    indices.push(rearCenterIdx, rn, r);
+    paintIndices.push(rearCenterIdx, rn, r);
   }
 
   const frontCenterIdx = positions.length / 3;
@@ -250,13 +275,16 @@ function buildLoftedHull(stations: BodyStation[], length: number, width: number,
   const fOff = (stations.length - 1) * ringVerts;
   for (let r = 0; r < ringVerts; r++) {
     const rn = (r + 1) % ringVerts;
-    indices.push(frontCenterIdx, fOff + r, fOff + rn);
+    paintIndices.push(frontCenterIdx, fOff + r, fOff + rn);
   }
 
+  const allIndices = [...paintIndices, ...glassIndices];
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-  geo.setIndex(indices);
+  geo.setIndex(allIndices);
+  geo.addGroup(0, paintIndices.length, 0); // Group 0: glossy clearcoat paint
+  geo.addGroup(paintIndices.length, glassIndices.length, 1); // Group 1: flush automotive glass (FrontSide!)
   geo.computeVertexNormals();
   return geo;
 }
@@ -554,10 +582,10 @@ export function buildProceduralCar(
     envMapIntensity: 1.65,
   });
 
-  // 1. MULTI-CROSS-SECTION LOFTED AUTOMOTIVE BODY!
+  // 1. MULTI-CROSS-SECTION LOFTED AUTOMOTIVE BODY (with true flush glass material groups!)
   const stations = getLoftStations(arch);
-  const loftGeo = buildLoftedHull(stations, L, W, bodyH);
-  const bodyMesh = new THREE.Mesh(loftGeo, bodyMat);
+  const loftGeo = buildLoftedHull(stations, L, W, bodyH, arch);
+  const bodyMesh = new THREE.Mesh(loftGeo, [bodyMat, glassMat]);
   bodyMesh.castShadow = true;
   bodyMesh.receiveShadow = true;
   chassisGroup.add(bodyMesh);
@@ -578,21 +606,151 @@ export function buildProceduralCar(
     }
   }
 
-  // Indian Highway Police navy side stripe & reflective red/amber chevrons
+  // Authentic Indian Police PCR Side Door Livery CanvasTexture (Delhi Police / Highway Patrol)
   if (isPolice) {
-    const band = new THREE.Mesh(
-      new THREE.BoxGeometry(W + 0.04, 0.24, L * 0.58),
-      new THREE.MeshStandardMaterial({ color: 0x0f2557, roughness: 0.28, metalness: 0.55 })
-    );
-    band.position.set(0, bodyH * 0.34, 0);
-    chassisGroup.add(band);
+    const labelText = options.policeLabel || 'DELHI POLICE';
+    const dCanvas = document.createElement('canvas');
+    dCanvas.width = 512;
+    dCanvas.height = 192;
+    const dctx = dCanvas.getContext('2d')!;
+    // White factory door base
+    dctx.fillStyle = '#f8fafc';
+    dctx.fillRect(0, 0, 512, 192);
+    // Bold deep-navy lower stripe & crimson emergency upper stripe
+    dctx.fillStyle = '#0f2557';
+    dctx.fillRect(0, 108, 512, 54);
+    dctx.fillStyle = '#dc2626';
+    dctx.fillRect(0, 86, 512, 22);
+    dctx.fillStyle = '#facc15';
+    dctx.fillRect(0, 162, 512, 8);
+    // Circular gold/navy Indian Police Crest Emblem
+    dctx.beginPath();
+    dctx.arc(82, 92, 42, 0, Math.PI * 2);
+    dctx.fillStyle = '#0f2557';
+    dctx.fill();
+    dctx.lineWidth = 5;
+    dctx.strokeStyle = '#facc15';
+    dctx.stroke();
+    dctx.fillStyle = '#facc15';
+    dctx.font = '900 18px sans-serif';
+    dctx.textAlign = 'center';
+    dctx.textBaseline = 'middle';
+    dctx.fillText('PCR', 82, 84);
+    dctx.fillStyle = '#dc2626';
+    dctx.font = '900 12px sans-serif';
+    dctx.fillText('112', 82, 106);
+    // Bold department title
+    dctx.fillStyle = '#0f2557';
+    dctx.font = '900 40px sans-serif';
+    dctx.textAlign = 'left';
+    dctx.fillText(labelText, 140, 58);
+    dctx.fillStyle = '#ffffff';
+    dctx.font = '900 28px sans-serif';
+    dctx.fillText('PCR · DIAL 112', 142, 136);
+    // Crisp door seam line
+    dctx.strokeStyle = 'rgba(15,23,42,0.22)';
+    dctx.lineWidth = 3;
+    dctx.beginPath();
+    dctx.moveTo(265, 16);
+    dctx.lineTo(265, 180);
+    dctx.stroke();
 
-    const stripe = new THREE.Mesh(
-      new THREE.BoxGeometry(W + 0.055, 0.055, L * 0.58),
-      new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0x991b1b, emissiveIntensity: 0.6 })
+    const decalTex = new THREE.CanvasTexture(dCanvas);
+    decalTex.colorSpace = THREE.SRGBColorSpace;
+    decalTex.anisotropy = 4;
+    const decalMat = new THREE.MeshStandardMaterial({
+      map: decalTex,
+      roughness: 0.25,
+      metalness: 0.18,
+    });
+    for (const sx of [-1, 1]) {
+      const doorPanel = new THREE.Mesh(new THREE.PlaneGeometry(L * 0.56, bodyH * 0.38), decalMat);
+      doorPanel.position.set(sx * (halfW + 0.015), bodyH * 0.33, -0.04);
+      doorPanel.rotation.y = sx > 0 ? Math.PI / 2 : -Math.PI / 2;
+      chassisGroup.add(doorPanel);
+    }
+
+    // Hood & Roof Callsign Decal ("PCR-01")
+    const rCanvas = document.createElement('canvas');
+    rCanvas.width = 256;
+    rCanvas.height = 128;
+    const rctx = rCanvas.getContext('2d')!;
+    rctx.fillStyle = '#0f2557';
+    rctx.fillRect(0, 0, 256, 128);
+    rctx.fillStyle = '#dc2626';
+    rctx.fillRect(0, 0, 256, 20);
+    rctx.fillStyle = '#facc15';
+    rctx.fillRect(0, 108, 256, 20);
+    rctx.fillStyle = '#ffffff';
+    rctx.font = '900 54px sans-serif';
+    rctx.textAlign = 'center';
+    rctx.textBaseline = 'middle';
+    rctx.fillText('POLICE', 128, 66);
+    const hoodTex = new THREE.CanvasTexture(rCanvas);
+    hoodTex.colorSpace = THREE.SRGBColorSpace;
+    const hoodBadge = new THREE.Mesh(
+      new THREE.PlaneGeometry(W * 0.62, 0.54),
+      new THREE.MeshStandardMaterial({ map: hoodTex, roughness: 0.28 })
     );
-    stripe.position.set(0, bodyH * 0.45, 0);
-    chassisGroup.add(stripe);
+    hoodBadge.rotation.x = -Math.PI / 2 + 0.14;
+    hoodBadge.position.set(0, bodyH * 0.555, halfL * 0.56);
+    chassisGroup.add(hoodBadge);
+
+    // Rear Red/Yellow Reflective Hazard Chevron Bumper Strip
+    const cCanvas = document.createElement('canvas');
+    cCanvas.width = 256;
+    cCanvas.height = 48;
+    const cctx = cCanvas.getContext('2d')!;
+    cctx.fillStyle = '#facc15';
+    cctx.fillRect(0, 0, 256, 48);
+    cctx.fillStyle = '#dc2626';
+    for (let x = -48; x < 304; x += 36) {
+      cctx.beginPath();
+      cctx.moveTo(x, 48);
+      cctx.lineTo(x + 18, 0);
+      cctx.lineTo(x + 36, 0);
+      cctx.lineTo(x + 18, 48);
+      cctx.closePath();
+      cctx.fill();
+    }
+    const chevTex = new THREE.CanvasTexture(cCanvas);
+    chevTex.colorSpace = THREE.SRGBColorSpace;
+    const chevStrip = new THREE.Mesh(
+      new THREE.PlaneGeometry(W * 0.88, 0.16),
+      new THREE.MeshStandardMaterial({
+        map: chevTex,
+        emissive: 0xffffff,
+        emissiveMap: chevTex,
+        emissiveIntensity: 0.35,
+        roughness: 0.35,
+      })
+    );
+    chevStrip.rotation.y = Math.PI;
+    chevStrip.position.set(0, bodyH * 0.18, -halfL - 0.028);
+    chassisGroup.add(chevStrip);
+
+    // Heavy-Duty Matte-Black Steel Front Push Bumper / Bullbar (iconic Indian PCR!)
+    const bullMat = new THREE.MeshStandardMaterial({ color: 0x0b0e14, roughness: 0.42, metalness: 0.78 });
+    for (const sx of [-0.46, 0.46]) {
+      const upright = new THREE.Mesh(new THREE.BoxGeometry(0.085, bodyH * 0.34, 0.12), bullMat);
+      upright.position.set(sx, bodyH * 0.24, halfL + 0.12);
+      chassisGroup.add(upright);
+    }
+    for (const by of [bodyH * 0.17, bodyH * 0.31, bodyH * 0.39]) {
+      const rail = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, W * 0.82, 10), bullMat);
+      rail.rotation.z = Math.PI / 2;
+      rail.position.set(0, by, halfL + 0.16);
+      chassisGroup.add(rail);
+    }
+
+    // Tall Whip VHF Radio Antenna on Rear Quarter Panel
+    const ant = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.009, 0.016, 1.38, 6),
+      new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.85, roughness: 0.25 })
+    );
+    ant.position.set(halfW * 0.68, bodyH * 0.92 + 0.66, -halfL * 0.70);
+    ant.rotation.x = -0.14;
+    chassisGroup.add(ant);
   }
 
   // Side skirts + stalk-mounted wing mirrors + door crease strips
@@ -641,37 +799,7 @@ export function buildProceduralCar(
     chassisGroup.add(fin);
   }
 
-  // Fitted flush glass greenhouse windows (sides + front + rear)
-  const sideWinW = halfW * (isBoxy ? 0.85 : 0.78);
-  const winY = bodyH * (isBoxy ? 0.74 : 0.73);
-  const winH = bodyH * (isBoxy ? 0.33 : 0.29);
-  const winL = isBoxy ? L * 0.58 : L * 0.36;
-  const winZ = isBoxy ? -L * 0.08 : -L * 0.07;
-
-  // Glossy side windows sitting cleanly flush inside tumblehome
-  for (const sx of [-1, 1]) {
-    const sw = new THREE.Mesh(new THREE.PlaneGeometry(winL, winH), glassMat);
-    sw.rotation.y = sx > 0 ? Math.PI / 2 : -Math.PI / 2;
-    sw.rotation.z = 0;
-    sw.position.set(sx * (sideWinW + 0.045), winY, winZ);
-    // Match inward tumblehome angle
-    sw.rotation.x = 0;
-    sw.rotateX(sx > 0 ? -0.22 : 0.22);
-    chassisGroup.add(sw);
-  }
-
-  // Front windshield glass
-  const fws = new THREE.Mesh(new THREE.PlaneGeometry(W * (isBoxy ? 0.78 : 0.66), bodyH * (isBoxy ? 0.42 : 0.50)), glassMat);
-  fws.position.set(0, bodyH * 0.74, isBoxy ? L * 0.21 : L * 0.16);
-  fws.rotation.x = isBoxy ? -0.28 : -0.96;
-  chassisGroup.add(fws);
-
-  // Rear window glass
-  const rws = new THREE.Mesh(new THREE.PlaneGeometry(W * (isBoxy ? 0.76 : 0.64), bodyH * (isBoxy ? 0.38 : 0.46)), glassMat);
-  rws.position.set(0, bodyH * 0.74, isBoxy ? -L * 0.46 : -L * 0.30);
-  rws.rotation.y = Math.PI;
-  rws.rotation.x = isBoxy ? -0.14 : -1.02;
-  chassisGroup.add(rws);
+  // Glass greenhouse is now baked directly into buildLoftedHull material group 1 (zero clipping, FrontSide clear from 1st-person!)
 
   // Brand-inspired Front Grilles
   const grilleY = arch.includes('suv') ? bodyH * 0.34 : bodyH * 0.22;
@@ -899,22 +1027,59 @@ export function buildProceduralCar(
   underglowMesh.position.y = 0.055;
   root.add(underglowMesh);
 
-  // Police Roof Lightbar (bright bloom beacons!)
+  // 3D Interior Cockpit (Visible in 1st-Person Driver Camera!)
+  const interiorMat = new THREE.MeshStandardMaterial({ color: 0x0c111a, roughness: 0.78, metalness: 0.12 });
+  const dash = new THREE.Mesh(new THREE.BoxGeometry(W * 0.72, bodyH * 0.12, 0.42), interiorMat);
+  dash.position.set(0, bodyH * 0.48, isBoxy ? L * 0.18 : L * 0.15);
+  chassisGroup.add(dash);
+
+  // Illuminated digital infotainment + gauge cluster strip inside cockpit
+  const screenStrip = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.42, 0.08),
+    new THREE.MeshBasicMaterial({ color: 0x0ea5e9 })
+  );
+  screenStrip.position.set(-0.08, bodyH * 0.535, (isBoxy ? L * 0.18 : L * 0.15) - 0.215);
+  screenStrip.rotation.y = Math.PI;
+  chassisGroup.add(screenStrip);
+
+  // Animated 3D Leather Steering Wheel (Right-Hand Drive — authentic India!)
+  const steeringWheelMesh = new THREE.Group();
+  const swRim = new THREE.Mesh(
+    new THREE.TorusGeometry(0.155, 0.020, 10, 24),
+    new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.55, metalness: 0.22 })
+  );
+  const swHub = new THREE.Mesh(new THREE.CylinderGeometry(0.050, 0.050, 0.036, 14), chromeMat);
+  swHub.rotation.x = Math.PI / 2;
+  const swSpoke = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.024, 0.020), chromeMat);
+  const swSpokeLow = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.14, 0.020), chromeMat);
+  swSpokeLow.position.y = -0.07;
+  steeringWheelMesh.add(swRim, swHub, swSpoke, swSpokeLow);
+  steeringWheelMesh.position.set(-0.24, bodyH * 0.53, (isBoxy ? L * 0.13 : L * 0.09));
+  steeringWheelMesh.rotation.x = -0.26;
+  chassisGroup.add(steeringWheelMesh);
+
+  // Police Roof Lightbar (Full-width alternating Red / White / Blue LED Bar + PA Speaker Horn!)
   let beaconGroup: THREE.Group | undefined;
   let beaconRedMat: THREE.MeshBasicMaterial | undefined;
   let beaconBlueMat: THREE.MeshBasicMaterial | undefined;
   if (isPolice) {
     beaconGroup = new THREE.Group();
-    beaconGroup.position.set(0, bodyH + 0.09, -0.02);
-    const base = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.06, 0.24), trimMat);
+    beaconGroup.position.set(0, bodyH + 0.08, 0.02);
+    const base = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.06, 0.28), trimMat);
     beaconGroup.add(base);
-    beaconRedMat = new THREE.MeshBasicMaterial({ color: 0xff2222 });
-    beaconBlueMat = new THREE.MeshBasicMaterial({ color: 0x2277ff });
-    const redPod = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.12, 0.20), beaconRedMat);
-    redPod.position.set(-0.30, 0.08, 0);
-    const bluePod = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.12, 0.20), beaconBlueMat);
-    bluePod.position.set(0.30, 0.08, 0);
-    beaconGroup.add(redPod, bluePod);
+    beaconRedMat = new THREE.MeshBasicMaterial({ color: 0xff1e1e });
+    beaconBlueMat = new THREE.MeshBasicMaterial({ color: 0x2563eb });
+    const whiteMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc });
+    const redPod = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.14, 0.24), beaconRedMat);
+    redPod.position.set(-0.42, 0.09, 0);
+    const centerBar = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.12, 0.22), whiteMat);
+    centerBar.position.set(0, 0.08, 0);
+    const paSpeaker = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.10, 0.18, 12), trimMat);
+    paSpeaker.rotation.x = Math.PI / 2;
+    paSpeaker.position.set(0, 0.18, 0.08);
+    const bluePod = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.14, 0.24), beaconBlueMat);
+    bluePod.position.set(0.42, 0.09, 0);
+    beaconGroup.add(redPod, centerBar, paSpeaker, bluePod);
     chassisGroup.add(beaconGroup);
   }
 
@@ -950,11 +1115,12 @@ export function buildProceduralCar(
     headlightMat,
     nitroFlames,
     underglowMesh,
+    steeringWheelMesh,
     beaconGroup,
     beaconRedMat,
     beaconBlueMat,
-    cockpitAnchor: new THREE.Vector3(-0.32, H * 0.72, 0.08),
-    hoodAnchor: new THREE.Vector3(0, H * 0.58, halfL * 0.48),
+    cockpitAnchor: new THREE.Vector3(-0.34, H * 0.72, -0.06),
+    hoodAnchor: new THREE.Vector3(0, H * 0.60, halfL * 0.44),
     baseWheelRadius: wheelRadius,
     baseRideHeight: rideHeight,
   };

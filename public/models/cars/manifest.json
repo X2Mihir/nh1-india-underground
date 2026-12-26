@@ -1,1 +1,9 @@
-{"models":[]}
+{
+  "models": [],
+  "aliases": {
+    "ferrai-488": "./models/cars/ferrari_458_real.glb",
+    "ferrai-roma": "./models/cars/ferrari_458_real.glb",
+    "ferrai-sf90": "./models/cars/ferrari_458_real.glb",
+    "ferrai-laferrai": "./models/cars/ferrari_458_real.glb"
+  }
+}

@@ -1,6 +1,6 @@
 NH-1 India Underground — vehicle credits
 
-Converted for private play. Changes include reorientation, scaling, wheel pivots, texture resizing and mesh simplification. Each modified asset keeps its source license.
+Converted for private play. Changes include scale, orientation, wheel rigging, simplified geometry, removal of badge parts and texture graphics, smoothed normals and new satin materials. Each modified asset keeps its source license.
 
 Suzuki Swift Sport  /  Suzuki Swift Sport
 By DR1KING100K on Sketchfab

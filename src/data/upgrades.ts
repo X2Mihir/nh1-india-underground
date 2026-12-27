@@ -121,7 +121,7 @@ export function computeEffectiveStats(car: CarSpec, upgrades: UpgradeLevels): Ef
   };
 }
 
-export type PaintFinish = 'metallic' | 'matte' | 'pearl' | 'chrome';
+export type PaintFinish = 'satin' | 'metallic' | 'matte' | 'pearl' | 'chrome';
 
 export interface PaintSwatch {
   name: string;
@@ -131,6 +131,12 @@ export interface PaintSwatch {
 }
 
 export const PAINT_SWATCHES: PaintSwatch[] = [
+  { name: 'Clay red', hex: '#a24138', finish: 'satin', cost: 0 },
+  { name: 'Monsoon blue', hex: '#486884', finish: 'satin', cost: 0 },
+  { name: 'Warm stone', hex: '#c7bdaa', finish: 'satin', cost: 0 },
+  { name: 'Forest green', hex: '#3d655a', finish: 'satin', cost: 0 },
+  { name: 'Carbon grey', hex: '#454f59', finish: 'satin', cost: 0 },
+  { name: 'Chalk white', hex: '#dfdfd9', finish: 'satin', cost: 0 },
   { name: 'Delhi Crimson', hex: '#e11d48', finish: 'metallic', cost: 0 },
   { name: 'Glacier White', hex: '#f8fafc', finish: 'pearl', cost: 0 },
   { name: 'Midnight Obsidian', hex: '#0a0a0c', finish: 'metallic', cost: 0 },
@@ -230,7 +236,7 @@ export interface CarCustomization {
 export function createDefaultCustomization(car: CarSpec): CarCustomization {
   return {
     paintColor: car.defaultColor,
-    paintFinish: 'metallic',
+    paintFinish: 'satin',
     rimStyle: 0,
     spoilerStyle: car.visual.defaultSpoiler,
     underglow: '',

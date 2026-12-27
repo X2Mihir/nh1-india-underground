@@ -1,3 +1,4 @@
+import { phone, phoneQuality, pixelRatio } from './renderBudget';
 import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
@@ -44,8 +45,10 @@ interface ActiveEventState {
 
 export class GameEngine {
   private renderer: THREE.WebGLRenderer;
-  private composer: EffectComposer;
-  private bloomPass: UnrealBloomPass;
+  private composer?: EffectComposer;
+  private targetFps = 60;
+  private activeQuality: GraphicsQuality = 'high';
+  private nextFrame = 0;
   private scene = new THREE.Scene();
   private camera: THREE.PerspectiveCamera;
   private sunLight: THREE.DirectionalLight;
@@ -90,7 +93,7 @@ export class GameEngine {
   private weatherTimer = 45 + Math.random() * 35;
   private activeWeatherId: WeatherId = 'sunset';
   private smokeTimer = 0;
-  private useBloom = true;
+
   private cleanupInput: (() => void) | null = null;
   private resizeObserver: ResizeObserver | null = null;
   private onHUDUpdate: (data: LiveHUDData) => void;
@@ -104,30 +107,25 @@ export class GameEngine {
     const h = Math.max(1, container.clientHeight || 390);
 
     this.renderer = new THREE.WebGLRenderer({
+      // Use MSAA on the direct render path so curved body edges stay smooth.
       antialias: true,
+      stencil: false,
       powerPreference: 'high-performance',
     });
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.12;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.enabled = !phone;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    this.renderer.setSize(w, h);
+
     container.appendChild(this.renderer.domElement);
 
     this.camera = new THREE.PerspectiveCamera(62, w / h, 0.25, 3600);
 
-    // Subtle cinematic Bloom Post-Processing
-    this.composer = new EffectComposer(this.renderer);
-    this.composer.addPass(new RenderPass(this.scene, this.camera));
-    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.22, 0.32, 1.08);
-    this.composer.addPass(this.bloomPass);
-    this.composer.addPass(new OutputPass());
-
     // World Lighting
     this.hemiLight = new THREE.HemisphereLight(0xfdba74, 0x1e293b, 0.92);
     this.sunLight = new THREE.DirectionalLight(0xfff4d6, 2.75);
-    this.sunLight.castShadow = true;
+    this.sunLight.castShadow = !phone;
     this.sunLight.shadow.camera.near = 10;
     this.sunLight.shadow.camera.far = 260;
     const sc = 85;
@@ -143,7 +141,7 @@ export class GameEngine {
 
     // Open World + Roads + Weather + Traffic + Police + VFX
     this.roads = new RoadNetwork();
-    this.world = new WorldBuilder(this.roads);
+    this.world = new WorldBuilder(this.roads, phone);
     this.scene.add(this.world.root);
 
     this.weather = new WeatherSystem(
@@ -179,7 +177,7 @@ export class GameEngine {
     this.applyQualityPreset(useGameStore.getState().settings.graphicsQuality);
     this.teleportToCity('delhi');
     this.syncPlayerCar(true);
-    this.syncStudioCar(true);
+    this.syncStudioCar();
 
     this.cleanupInput = this.input.attach((code) => this.handleShortcut(code));
     this.resizeObserver = new ResizeObserver(() => this.handleResize());
@@ -194,7 +192,7 @@ export class GameEngine {
     window.addEventListener('keydown', unlock);
 
     this.lastTime = performance.now();
-    this.rafId = requestAnimationFrame((t) => this.loop(t));
+    this.rafId = requestAnimationFrame(this.loop);
   }
 
   private buildStudioShowroom(): void {
@@ -272,7 +270,7 @@ export class GameEngine {
 
   public setPreviewCar(carId: string | null): void {
     this.previewCarId = carId;
-    this.syncStudioCar(true);
+    this.syncStudioCar();
   }
 
   public rotateGarage(deltaX: number): void {
@@ -315,23 +313,50 @@ export class GameEngine {
     const h = Math.max(1, this.container.clientHeight || 390);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
-    this.renderer.setSize(w, h);
-    this.composer.setSize(w, h);
-    this.bloomPass.setSize(w, h);
+    this.resizeBuffer(w, h);
+  }
+
+  private resizeBuffer(w: number, h: number): void {
+    const preset = this.activeQuality;
+    const quality = phone ? phoneQuality(preset) : QUALITY_CONFIG[preset];
+    const dpr = Math.min(window.devicePixelRatio || 1, quality.dpr);
+    this.targetBaseDpr = phone ? pixelRatio(w, h, dpr, phoneQuality(preset).pixels) : dpr;
+    const ratio = this.targetBaseDpr * this.dynamicDprScale;
+    this.renderer.setDrawingBufferSize(w, h, ratio);
+    this.renderer.domElement.style.width = w + 'px';
+    this.renderer.domElement.style.height = h + 'px';
+    this.composer?.setPixelRatio(ratio);
+    this.composer?.setSize(w, h);
+  }
+
+  private releaseEffects(): void {
+    this.composer?.passes.forEach((pass) => pass.dispose());
+    this.composer?.dispose();
+    this.composer = undefined;
   }
 
   public applyQualityPreset(q: GraphicsQuality): void {
-    const cfg = QUALITY_CONFIG[q] ?? QUALITY_CONFIG.high;
-    this.targetBaseDpr = Math.min(window.devicePixelRatio || 1, cfg.dpr);
-    this.dynamicDprScale = 1.0;
-    this.renderer.setPixelRatio(Math.max(0.7, this.targetBaseDpr));
-    this.useBloom = cfg.bloom;
-    this.sunLight.castShadow = cfg.shadow > 0;
-    if (cfg.shadow > 0) {
-      this.sunLight.shadow.mapSize.set(cfg.shadow, cfg.shadow);
-      this.sunLight.shadow.map?.dispose();
-      this.sunLight.shadow.map = null;
+    if (!QUALITY_CONFIG[q]) q = phone ? 'medium' : 'high';
+    this.activeQuality = q;
+    const cfg = phone ? phoneQuality(q) : QUALITY_CONFIG[q];
+    this.targetFps = phone ? phoneQuality(q).fps : 60;
+    this.renderer.domElement.dataset.quality = q;
+    this.renderer.domElement.dataset.targetFps = String(this.targetFps);
+    this.nextFrame = 0;
+    this.dynamicDprScale = 1;
+    if (!cfg.bloom) this.releaseEffects();
+    this.handleResize();
+    if (cfg.bloom && !this.composer) {
+      this.composer = new EffectComposer(this.renderer);
+      this.composer.addPass(new RenderPass(this.scene, this.camera));
+      this.composer.addPass(new UnrealBloomPass(this.renderer.getDrawingBufferSize(new THREE.Vector2()), 0.18, 0.32, 1.12));
+      this.composer.addPass(new OutputPass());
     }
+    this.renderer.shadowMap.enabled = cfg.shadow > 0;
+    this.sunLight.castShadow = cfg.shadow > 0;
+    this.sunLight.shadow.map?.dispose();
+    this.sunLight.shadow.map = null;
+    if (cfg.shadow) this.sunLight.shadow.mapSize.set(cfg.shadow, cfg.shadow);
     this.traffic.setTrafficDensity(cfg.traffic);
   }
 
@@ -344,13 +369,17 @@ export class GameEngine {
     this.loadedCarKey = key;
 
     const rig = await loadVehicleRig(car, cfg.customization);
-    if (this.disposed || this.loadedCarKey !== key) return;
+    if (this.disposed || this.loadedCarKey !== key) {
+      rig.dispose?.();
+      return;
+    }
+    this.playerRig?.dispose?.();
     if (this.playerRig) this.scene.remove(this.playerRig.root);
     this.playerRig = rig;
     rig.root.position.set(this.physics.x, this.physics.y, this.physics.z);
     rig.root.rotation.y = this.physics.heading;
     this.scene.add(rig.root);
-    this.syncStudioCar(force);
+    this.syncStudioCar();
   }
 
   private async syncStudioCar(force = false): Promise<void> {
@@ -363,7 +392,11 @@ export class GameEngine {
     this.studioLoadedKey = key;
 
     const rig = await loadVehicleRig(car, cfg.customization);
-    if (this.disposed || this.studioLoadedKey !== key) return;
+    if (this.disposed || this.studioLoadedKey !== key) {
+      rig.dispose?.();
+      return;
+    }
+    this.studioRig?.dispose?.();
     if (this.studioRig) this.studioGroup.remove(this.studioRig.root);
     this.studioRig = rig;
     rig.root.position.set(0, 0.18, 0);
@@ -507,32 +540,53 @@ export class GameEngine {
     this.activeEvent = null;
   }
 
-  private loop(now: number): void {
+  private loop = (now: number): void => {
     if (this.disposed) return;
-    const rawDt = Math.min(0.05, Math.max(0.001, (now - this.lastTime) / 1000));
+    if (document.hidden) {
+      this.lastTime = now;
+      this.nextFrame = 0;
+      this.rafId = requestAnimationFrame(this.loop);
+      return;
+    }
+    if (phone && now + 0.5 < this.nextFrame) {
+      this.rafId = requestAnimationFrame(this.loop);
+      return;
+    }
+    const interval = 1000 / this.targetFps;
+    // Keep time on the display cadence (including 90/120 Hz) without queuing catch-up frames.
+    if (phone) this.nextFrame = Math.max(this.nextFrame, now - interval * 0.5) + interval;
+    const frameSeconds = (now - this.lastTime) / 1000;
+    const rawDt = Math.min(0.05, Math.max(0.001, frameSeconds));
     this.lastTime = now;
     this.elapsed += rawDt;
 
-    this.fpsAccum += rawDt;
+    if (frameSeconds > 0.5) {
+      this.fpsAccum = 0;
+      this.fpsFrames = 0;
+    }
+    this.fpsAccum += frameSeconds > 0.5 ? rawDt : frameSeconds;
     this.fpsFrames++;
     if (this.fpsAccum >= 0.5) {
       this.currentFps = Math.round(this.fpsFrames / this.fpsAccum);
+      this.renderer.domElement.dataset.fps = String(this.currentFps);
       this.fpsAccum = 0;
       this.fpsFrames = 0;
 
-      // Adaptive 1080p/4K 60 FPS mobile DPR scaler
+      // Adapt from measured frame times, independently of the physics clamp.
       this.scalerTimer += 0.5;
       if (this.scalerTimer >= 2.0) {
         this.scalerTimer = 0;
         let nextScale = this.dynamicDprScale;
-        if (this.currentFps < 48 && this.dynamicDprScale > 0.65) {
+        if (this.currentFps < this.targetFps * 0.84 && this.dynamicDprScale > 0.65) {
           nextScale = Math.max(0.65, this.dynamicDprScale - 0.08);
-        } else if (this.currentFps >= 57 && this.dynamicDprScale < 1.0) {
+        } else if (this.currentFps >= this.targetFps * 0.96 && this.dynamicDprScale < 1.0) {
           nextScale = Math.min(1.0, this.dynamicDprScale + 0.06);
         }
         if (Math.abs(nextScale - this.dynamicDprScale) > 0.01) {
           this.dynamicDprScale = nextScale;
-          this.renderer.setPixelRatio(Math.max(0.7, this.targetBaseDpr * nextScale));
+          const ratio = this.targetBaseDpr * nextScale;
+          this.renderer.setPixelRatio(ratio);
+          this.composer?.setPixelRatio(ratio);
         }
       }
     }
@@ -549,10 +603,14 @@ export class GameEngine {
 
     const inShowroom = st.screen === 'title' || st.screen === 'garage' || st.screen === 'settings';
     const isDriving = st.screen === 'drive' && !st.activeEventResult;
-    const qCfg = QUALITY_CONFIG[st.settings.graphicsQuality] ?? QUALITY_CONFIG.high;
+    const qCfg = phone ? phoneQuality(this.activeQuality) : QUALITY_CONFIG[this.activeQuality];
 
     this.weather.setStudioMode(inShowroom);
     this.world.root.visible = !inShowroom;
+    if (this.playerRig) this.playerRig.root.visible = !inShowroom;
+    this.traffic.root.visible = !inShowroom;
+    this.vfx.root.visible = !inShowroom;
+    this.police.root.visible = !inShowroom;
     this.studioGroup.visible = inShowroom;
 
     if (inShowroom) {
@@ -869,12 +927,12 @@ export class GameEngine {
       }
     }
 
-    if (this.useBloom) {
+    if (this.composer) {
       this.composer.render();
     } else {
       this.renderer.render(this.scene, this.camera);
     }
-    this.rafId = requestAnimationFrame((t) => this.loop(t));
+    this.rafId = requestAnimationFrame(this.loop);
   }
 
   private updateDrivingCamera(dt: number, mode: string, nitroActive: boolean): void {
@@ -940,6 +998,9 @@ export class GameEngine {
     this.resizeObserver?.disconnect();
     this.weather.dispose();
     this.audio.dispose();
+    this.playerRig?.dispose?.();
+    this.studioRig?.dispose?.();
+    this.releaseEffects();
     this.renderer.dispose();
     if (this.renderer.domElement.parentNode === this.container) {
       this.container.removeChild(this.renderer.domElement);

@@ -22,7 +22,7 @@ export class WorldBuilder {
   private readonly waterMeshes: THREE.Mesh[] = [];
   private readonly towerMat: THREE.MeshStandardMaterial;
 
-  constructor(private roads: RoadNetwork) {
+  constructor(private roads: RoadNetwork, private readonly mobile = false) {
     const winTex = createSkyscraperTexture();
     this.towerMat = new THREE.MeshStandardMaterial({
       color: 0x1e293b,
@@ -44,7 +44,7 @@ export class WorldBuilder {
   }
 
   private buildTerrain(): void {
-    const segs = 180;
+    const segs = this.mobile ? 132 : 180;
     const geo = new THREE.PlaneGeometry(WORLD_SIZE, WORLD_SIZE, segs, segs);
     geo.rotateX(-Math.PI / 2);
 
@@ -203,7 +203,7 @@ export class WorldBuilder {
     const dummy = new THREE.Object3D();
 
     for (const r of this.roads.ribbons) {
-      for (let i = 0; i < r.samples.length; i += 6) {
+      for (let i = 0; i < r.samples.length; i += this.mobile ? 9 : 6) {
         const s = r.samples[i];
         const rx = -s.tz;
         const rz = s.tx;
@@ -403,7 +403,8 @@ export class WorldBuilder {
     const palmTopMats: THREE.Matrix4[] = [];
     const boulderMats: THREE.Matrix4[] = [];
 
-    for (let i = 0; i < 620; i++) {
+    const propCount = this.mobile ? 350 : 620;
+    for (let i = 0; i < propCount; i++) {
       const x = (Math.random() - 0.5) * 3650;
       const z = (Math.random() - 0.5) * 3500;
       if (z > 1520) continue;

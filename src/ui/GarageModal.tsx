@@ -238,6 +238,7 @@ export function GarageModal({ engineRef, onClose }: GarageModalProps) {
                   return (
                     <button
                       key={car.id}
+                      data-vehicle-id={car.id}
                       onClick={() => handleSelectPreview(car.id)}
                       className={`flex flex-col rounded-xl border p-2 text-left transition active:scale-[0.98] ${
                         isSel
@@ -355,7 +356,7 @@ export function GarageModal({ engineRef, onClose }: GarageModalProps) {
               {/* Paint swatches */}
               <div>
                 <div className="mb-1.5 text-[10px] font-black tracking-widest text-slate-300">
-                  PAINT & CLEARCOAT FINISH
+                  PAINT & FINISH
                 </div>
                 <div className="grid grid-cols-6 gap-1.5">
                   {PAINT_SWATCHES.map((sw) => (
@@ -370,7 +371,7 @@ export function GarageModal({ engineRef, onClose }: GarageModalProps) {
                       }}
                       title={`${sw.name} (${sw.finish})`}
                       className={`h-7 rounded-lg border-2 ${
-                        cfg.customization.paintColor === sw.hex
+                        cfg.customization.paintColor === sw.hex && cfg.customization.paintFinish === sw.finish
                           ? 'border-white scale-105'
                           : 'border-white/20'
                       }`}

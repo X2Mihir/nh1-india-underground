@@ -3,7 +3,7 @@ import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { CarSpec } from '../../data/cars';
 import type { CarCustomization } from '../../data/upgrades';
-import { buildProceduralCar, type BuildCarOptions, type CarRig } from './CarMeshBuilder';
+import { buildProceduralCar, carPaint, createImportedRig, type BuildCarOptions, type CarRig } from './CarMeshBuilder';
 
 const dracoLoader = new DRACOLoader();
 dracoLoader.setDecoderPath('./draco/');
@@ -73,27 +73,30 @@ export async function loadVehicleRig(
   custom: CarCustomization,
   options: BuildCarOptions = {}
 ): Promise<CarRig> {
-  const baseRig = buildProceduralCar(car, custom, options);
-  if (options.isPolice) return baseRig;
+  const fallback = () => buildProceduralCar(car, custom, options);
+  if (options.isPolice) return fallback();
 
   const manifest = await getManifest();
-  const modelList = new Set(manifest.models ?? []);
   const aliasUrl = manifest.aliases?.[car.id];
-  const url = aliasUrl || (modelList.has(car.id) ? car.visual.glbPath : null);
-  if (!url) return baseRig;
+  const url = aliasUrl || (manifest.models?.includes(car.id) ? car.visual.glbPath : null);
+  if (!url) return fallback();
 
   try {
     const template = await getTemplate(url);
 
     const cloned = template.clone(true);
-
-    // Orient Ferrari GLB (faces -Z in source -> rotate Y by PI to face +Z forward!)
-    if (url.includes('ferrari_458')) {
-      cloned.rotation.y = Math.PI;
+    const realFL = cloned.getObjectByName('wheel_fl');
+    const realFR = cloned.getObjectByName('wheel_fr');
+    const realRL = cloned.getObjectByName('wheel_rl');
+    const realRR = cloned.getObjectByName('wheel_rr');
+    const realSW = cloned.getObjectByName('steering_wheel');
+    if (!realFL || !realFR || !realRL || !realRR) {
+      throw new Error('Missing wheel pivot in ' + car.id);
     }
+    const baseRig = createImportedRig(car, custom);
 
     // Scale precisely to match the car's physical length and sit flush on y=0 road deck
-    const box = new THREE.Box3().setFromObject(cloned, true);
+    const box = new THREE.Box3().setFromObject(cloned);
     const size = box.getSize(new THREE.Vector3());
     const maxHoriz = Math.max(size.x, size.z, 0.1);
     const scale = car.visual.length / maxHoriz;
@@ -107,7 +110,7 @@ export async function loadVehicleRig(
     cloned.position.z -= center.z;
     cloned.position.y -= scaledBox.min.y + baseRig.baseRideHeight;
 
-    // Bind real materials (preserve carbon fiber, leather, brakes, glass, tires!)
+    const paint = carPaint(custom);
     cloned.traverse((obj) => {
       if ((obj as THREE.Mesh).isMesh) {
         const mesh = obj as THREE.Mesh;
@@ -117,59 +120,26 @@ export async function loadVehicleRig(
         const mName = (mat?.name || '').toLowerCase();
         const oName = (mesh.name || '').toLowerCase();
 
-        if (mName.includes('body_color') || oName === 'body' || mName.includes('paint')) {
-          mesh.material = new THREE.MeshPhysicalMaterial({
-            color: custom.paintColor,
-            metalness: custom.paintFinish === 'matte' ? 0.25 : 0.72,
-            roughness: custom.paintFinish === 'matte' ? 0.62 : 0.12,
-            clearcoat: custom.paintFinish === 'matte' ? 0.1 : 1.0,
-            clearcoatRoughness: 0.04,
-            envMapIntensity: 1.55,
-          });
-        } else if (mName.includes('glass_gray') || mName.includes('glass')) {
-          mesh.material = new THREE.MeshPhysicalMaterial({
-            color: 0x050912,
-            roughness: 0.04,
-            metalness: 0.25,
-            transparent: true,
-            opacity: 0.56,
-            clearcoat: 1.0,
-            envMapIntensity: 1.85,
-          });
+        if (mName.includes('paint') || mName.includes('body_color') || oName === 'body') {
+          mesh.material = paint;
         } else if (mName.includes('taillight') || oName.includes('lights_red')) {
           mesh.material = baseRig.brakeLightMat;
-        } else if (mName.includes('projector') || oName === 'lights') {
+        } else if (mName === 'headlamp' || mName.includes('projector') || oName === 'lights') {
           mesh.material = baseRig.headlightMat;
         }
       }
     });
 
-    // Replace procedural body & procedural wheels with real GLB geometry
-    const realFL = cloned.getObjectByName('wheel_fl');
-    const realFR = cloned.getObjectByName('wheel_fr');
-    const realRL = cloned.getObjectByName('wheel_rl');
-    const realRR = cloned.getObjectByName('wheel_rr');
-    const realSW = cloned.getObjectByName('steering_wheel');
-
-    baseRig.chassisGroup.clear();
     baseRig.chassisGroup.add(cloned);
-
-    if (realFL && realFR && realRL && realRR) {
-      // Hide procedural duplicate wheels since real high-poly wheels are baked inside the GLB!
-      for (const pw of baseRig.wheels) pw.visible = false;
-      const wrap = (node: THREE.Object3D): THREE.Group => {
-        node.rotation.order = 'YXZ';
-        return node as THREE.Group;
-      };
-      baseRig.wheels = [wrap(realFL), wrap(realFR), wrap(realRL), wrap(realRR)];
-      // Steering and axle spin must not overwrite each other's rotation.
-      baseRig.wheelMeshes = baseRig.wheels.map((pivot) => {
-        const axle = new THREE.Group();
-        axle.add(...pivot.children);
-        pivot.add(axle);
-        return axle;
-      });
-    }
+    baseRig.wheels = [realFL, realFR, realRL, realRR] as THREE.Group[];
+    // Give steering and axle spin separate transforms.
+    baseRig.wheelMeshes = baseRig.wheels.map((pivot) => {
+      pivot.rotation.order = 'YXZ';
+      const axle = new THREE.Group();
+      axle.add(...pivot.children);
+      pivot.add(axle);
+      return axle;
+    });
 
     if (realSW) {
       baseRig.steeringWheelMesh = realSW as THREE.Group;
@@ -185,9 +155,19 @@ export async function loadVehicleRig(
     // Expose successful, fully decoded loads to the Android instrumentation test.
     performance.clearMarks('car-ready:' + car.id);
     performance.mark('car-ready:' + car.id);
+    baseRig.dispose = () => {
+
+      // Only release per-vehicle materials and effects. Mesh data is shared with the template.
+      for (const mat of [paint, baseRig.headlightMat, baseRig.brakeLightMat]) mat.dispose();
+      (baseRig.underglowMesh.material as THREE.MeshBasicMaterial).map?.dispose();
+      for (const item of [...baseRig.headlightBeams, ...baseRig.nitroFlames, baseRig.underglowMesh]) {
+        item.geometry.dispose();
+        (item.material as THREE.Material).dispose();
+      }
+    };
     return baseRig;
   } catch (err) {
     console.warn('GLB vehicle fallback:', url, err);
-    return baseRig;
+    return fallback();
   }
 }

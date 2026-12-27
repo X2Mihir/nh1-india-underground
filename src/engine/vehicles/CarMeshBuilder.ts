@@ -283,7 +283,7 @@ function buildLoftedHull(
   geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
   geo.setIndex(allIndices);
-  geo.addGroup(0, paintIndices.length, 0); // Group 0: glossy clearcoat paint
+  geo.addGroup(0, paintIndices.length, 0); // Group 0: satin paint
   geo.addGroup(paintIndices.length, glassIndices.length, 1); // Group 1: flush automotive glass (FrontSide!)
   geo.computeVertexNormals();
   return geo;
@@ -524,6 +524,133 @@ export interface BuildCarOptions {
   policeLabel?: string;
 }
 
+export function carPaint(custom: CarCustomization, police = false): THREE.MeshStandardMaterial {
+  // Keep highlights broad enough that they don't sparkle in motion at phone resolutions.
+  const finish = {
+    satin: { roughness: 0.52, metalness: 0.26 },
+    matte: { roughness: 0.71, metalness: 0.14 },
+    metallic: { roughness: 0.40, metalness: 0.49 },
+    pearl: { roughness: 0.34, metalness: 0.36 },
+    chrome: { roughness: 0.20, metalness: 0.90 },
+  }[custom.paintFinish];
+  return new THREE.MeshStandardMaterial({
+    color: police ? 0xf8fafc : custom.paintColor,
+    envMapIntensity: 0.78,
+    ...finish,
+  });
+}
+
+function attachBeams(root: THREE.Group, halfL: number) {
+  const headlightBeams: THREE.Mesh[] = [];
+  if (sharedBeamTex) {
+    const beamMat = new THREE.MeshBasicMaterial({
+      map: sharedBeamTex,
+      color: 0xe0f2fe,
+      transparent: true,
+      opacity: 0.42,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    for (const sx of [-1, 1]) {
+      const beam = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 11.5), beamMat);
+      beam.rotation.x = -Math.PI / 2;
+      beam.position.set(sx * 0.62, 0.08, halfL + 5.6);
+      beam.visible = false;
+      root.add(beam);
+      headlightBeams.push(beam);
+    }
+  }
+  return headlightBeams;
+}
+
+function attachRoadLighting(
+  root: THREE.Group, W: number, L: number, custom: CarCustomization, isPolice: boolean
+) {
+  if (sharedAOTex) {
+    const ao = new THREE.Mesh(
+      new THREE.PlaneGeometry(W * 1.24, L * 1.18),
+      new THREE.MeshBasicMaterial({
+        map: sharedAOTex,
+        transparent: true,
+        opacity: 0.78,
+        depthWrite: false,
+      })
+    );
+    ao.rotation.x = -Math.PI / 2;
+    ao.position.y = 0.035;
+    root.add(ao);
+  }
+
+  // Optional Neon Underglow
+  const glowCanvas = document.createElement('canvas');
+  glowCanvas.width = 128;
+  glowCanvas.height = 256;
+  const gctx = glowCanvas.getContext('2d')!;
+  const grad = gctx.createRadialGradient(64, 128, 12, 64, 128, 118);
+  grad.addColorStop(0, 'rgba(255,255,255,0.9)');
+  grad.addColorStop(0.55, 'rgba(255,255,255,0.3)');
+  grad.addColorStop(1, 'rgba(255,255,255,0)');
+  gctx.fillStyle = grad;
+  gctx.fillRect(0, 0, 128, 256);
+  const underglowMesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(W * 1.54, L * 1.28),
+    new THREE.MeshBasicMaterial({
+      map: new THREE.CanvasTexture(glowCanvas),
+      color: custom.underglow || '#00e5ff',
+      transparent: true,
+      opacity: custom.underglow && !isPolice ? 0.72 : 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    })
+  );
+  underglowMesh.rotation.x = -Math.PI / 2;
+  underglowMesh.position.y = 0.055;
+  underglowMesh.visible = !!custom.underglow && !isPolice;
+  root.add(underglowMesh);
+  return underglowMesh;
+}
+
+// The GLB already contains its chassis, cabin and rims. Build only the dynamic game
+// effects and pivots, instead of building and discarding an entire procedural vehicle.
+export function createImportedRig(car: CarSpec, custom: CarCustomization): CarRig {
+  const { length: L, width: W, height: H, rideHeight, wheelRadius } = car.visual;
+  const root = new THREE.Group();
+  const chassisGroup = new THREE.Group();
+  chassisGroup.position.y = rideHeight;
+  root.add(chassisGroup);
+  const nitroFlames: THREE.Mesh[] = [];
+  const flameMat = new THREE.MeshBasicMaterial({
+    color: 0x00e5ff, opacity: 0.92, transparent: true,
+    blending: THREE.AdditiveBlending, depthWrite: false,
+  });
+  const exhaust = car.visual.exhaustLayout;
+  const offsets = exhaust === 'center' ? [-0.12, 0.12] : [-0.46, 0.46];
+  if (exhaust !== 'side') {
+    for (const x of offsets) {
+      const cone = new THREE.Mesh(new THREE.ConeGeometry(0.085, 1.05, 8), flameMat);
+      cone.position.set(x, 0.20, -L / 2 - 0.52);
+      cone.rotation.x = -Math.PI / 2;
+      cone.visible = false;
+      nitroFlames.push(cone);
+    }
+  }
+  return {
+    root, chassisGroup, nitroFlames, wheels: [], wheelMeshes: [], headlightMeshes: [],
+    headlightBeams: attachBeams(root, L / 2),
+    headlightMat: new THREE.MeshStandardMaterial({
+      color: 0xb4c3d0, emissive: 0xd9ebff, emissiveIntensity: 0.4, roughness: 0.35,
+    }),
+    brakeLightMat: new THREE.MeshStandardMaterial({
+      color: 0x90151b, emissive: 0xea1720, emissiveIntensity: 0.8, roughness: 0.42,
+    }),
+    underglowMesh: attachRoadLighting(root, W, L, custom, false),
+    cockpitAnchor: new THREE.Vector3(-0.34, H * 0.72, -0.06),
+    hoodAnchor: new THREE.Vector3(0, H * 0.60, L * 0.22),
+    baseWheelRadius: wheelRadius, baseRideHeight: rideHeight,
+  };
+}
+
 export function buildProceduralCar(
   car: CarSpec,
   custom: CarCustomization,
@@ -542,22 +669,7 @@ export function buildProceduralCar(
   chassisGroup.position.y = rideHeight;
   root.add(chassisGroup);
 
-  // Glossy Automotive Clearcoat PBR Material
-  const finishProps =
-    custom.paintFinish === 'matte'
-      ? { roughness: 0.65, metalness: 0.28, clearcoat: 0.12, clearcoatRoughness: 0.65 }
-      : custom.paintFinish === 'chrome'
-        ? { roughness: 0.04, metalness: 1.0, clearcoat: 1.0, clearcoatRoughness: 0.03 }
-        : custom.paintFinish === 'pearl'
-          ? { roughness: 0.14, metalness: 0.72, clearcoat: 1.0, clearcoatRoughness: 0.04 }
-          : { roughness: 0.19, metalness: 0.76, clearcoat: 1.0, clearcoatRoughness: 0.06 };
-
-  const bodyMat = new THREE.MeshPhysicalMaterial({
-    color: isPolice ? 0xf8fafc : custom.paintColor,
-    envMapIntensity: 1.35,
-    ...finishProps,
-  });
-
+  const bodyMat = carPaint(custom, isPolice);
   const trimMat = new THREE.MeshStandardMaterial({
     color: 0x0b0e14,
     roughness: 0.34,
@@ -669,32 +781,6 @@ export function buildProceduralCar(
       doorPanel.rotation.y = sx > 0 ? Math.PI / 2 : -Math.PI / 2;
       chassisGroup.add(doorPanel);
     }
-
-    // Hood & Roof Callsign Decal ("PCR-01")
-    const rCanvas = document.createElement('canvas');
-    rCanvas.width = 256;
-    rCanvas.height = 128;
-    const rctx = rCanvas.getContext('2d')!;
-    rctx.fillStyle = '#0f2557';
-    rctx.fillRect(0, 0, 256, 128);
-    rctx.fillStyle = '#dc2626';
-    rctx.fillRect(0, 0, 256, 20);
-    rctx.fillStyle = '#facc15';
-    rctx.fillRect(0, 108, 256, 20);
-    rctx.fillStyle = '#ffffff';
-    rctx.font = '900 54px sans-serif';
-    rctx.textAlign = 'center';
-    rctx.textBaseline = 'middle';
-    rctx.fillText('POLICE', 128, 66);
-    const hoodTex = new THREE.CanvasTexture(rCanvas);
-    hoodTex.colorSpace = THREE.SRGBColorSpace;
-    const hoodBadge = new THREE.Mesh(
-      new THREE.PlaneGeometry(W * 0.62, 0.54),
-      new THREE.MeshStandardMaterial({ map: hoodTex, roughness: 0.28 })
-    );
-    hoodBadge.rotation.x = -Math.PI / 2 + 0.14;
-    hoodBadge.position.set(0, bodyH * 0.555, halfL * 0.56);
-    chassisGroup.add(hoodBadge);
 
     // Rear Red/Yellow Reflective Hazard Chevron Bumper Strip
     const cCanvas = document.createElement('canvas');
@@ -856,26 +942,7 @@ export function buildProceduralCar(
   }
 
   // Ground Headlight Beam Cones (active during night / sunset / monsoon / fog)
-  const headlightBeams: THREE.Mesh[] = [];
-  if (sharedBeamTex) {
-    const beamMat = new THREE.MeshBasicMaterial({
-      map: sharedBeamTex,
-      color: 0xe0f2fe,
-      transparent: true,
-      opacity: 0.42,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-    });
-    for (const sx of [-1, 1]) {
-      const beam = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 11.5), beamMat);
-      beam.rotation.x = -Math.PI / 2;
-      beam.position.set(sx * 0.62, 0.08, halfL + 5.6);
-      beam.visible = false;
-      root.add(beam);
-      headlightBeams.push(beam);
-    }
-  }
+  const headlightBeams = attachBeams(root, halfL);
 
   // Glowing Rear Taillights / Brake Bar
   const brakeLightMat = new THREE.MeshStandardMaterial({
@@ -986,46 +1053,7 @@ export function buildProceduralCar(
   chassisGroup.add(rearPlate);
 
   // Soft Contact AO Shadow directly underneath every car (grounds it visually!)
-  if (sharedAOTex) {
-    const ao = new THREE.Mesh(
-      new THREE.PlaneGeometry(W * 1.24, L * 1.18),
-      new THREE.MeshBasicMaterial({
-        map: sharedAOTex,
-        transparent: true,
-        opacity: 0.78,
-        depthWrite: false,
-      })
-    );
-    ao.rotation.x = -Math.PI / 2;
-    ao.position.y = 0.035;
-    root.add(ao);
-  }
-
-  // Optional Neon Underglow
-  const glowCanvas = document.createElement('canvas');
-  glowCanvas.width = 128;
-  glowCanvas.height = 256;
-  const gctx = glowCanvas.getContext('2d')!;
-  const grad = gctx.createRadialGradient(64, 128, 12, 64, 128, 118);
-  grad.addColorStop(0, 'rgba(255,255,255,0.9)');
-  grad.addColorStop(0.55, 'rgba(255,255,255,0.3)');
-  grad.addColorStop(1, 'rgba(255,255,255,0)');
-  gctx.fillStyle = grad;
-  gctx.fillRect(0, 0, 128, 256);
-  const underglowMesh = new THREE.Mesh(
-    new THREE.PlaneGeometry(W * 1.54, L * 1.28),
-    new THREE.MeshBasicMaterial({
-      map: new THREE.CanvasTexture(glowCanvas),
-      color: custom.underglow || '#00e5ff',
-      transparent: true,
-      opacity: custom.underglow && !isPolice ? 0.72 : 0,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    })
-  );
-  underglowMesh.rotation.x = -Math.PI / 2;
-  underglowMesh.position.y = 0.055;
-  root.add(underglowMesh);
+  const underglowMesh = attachRoadLighting(root, W, L, custom, isPolice);
 
   // 3D Interior Cockpit (Visible in 1st-Person Driver Camera!)
   const interiorMat = new THREE.MeshStandardMaterial({ color: 0x0c111a, roughness: 0.78, metalness: 0.12 });

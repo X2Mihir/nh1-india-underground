@@ -1,3 +1,4 @@
+import { defaultQuality } from '../engine/renderBudget';
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { CAR_BY_ID, CARS } from '../data/cars';
@@ -23,6 +24,8 @@ export interface CarConfig {
 
 export interface GameSettings {
   graphicsQuality: GraphicsQuality;
+  graphicsQualityChosen?: boolean;
+  satinDefaults?: boolean;
   controlScheme: ControlScheme;
   autoAccelerate: boolean;
   gyroSensitivity: number;
@@ -167,7 +170,8 @@ for (const c of CARS) {
 }
 
 const DEFAULT_SETTINGS: GameSettings = {
-  graphicsQuality: 'high',
+  graphicsQuality: defaultQuality(),
+  satinDefaults: true,
   controlScheme: 'buttons',
   autoAccelerate: false,
   gyroSensitivity: 1.4,
@@ -343,8 +347,43 @@ export const useGameStore = create<GameStoreState>()(
       merge: (saved, current) => {
         const old = saved as Partial<typeof current> | undefined;
         const restored = { ...current, ...old };
+        const settings = { ...current.settings, ...old?.settings };
+        if (!settings.graphicsQualityChosen && settings.graphicsQuality === 'high') {
+          settings.graphicsQuality = defaultQuality();
+        }
+        restored.settings = settings;
         // Keep purchases for the larger roster in the save, including hidden cars.
         restored.carConfigs = { ...current.carConfigs, ...old?.carConfigs };
+        // Migrate only untouched stock paint, keeping existing garage purchases.
+        if (old?.settings && !old.settings.satinDefaults) {
+          const original: Record<string, string> = {
+            'swyft-rs': '#e11d48',
+            'i20-nline': '#2563eb',
+            'coopr-jcw': '#0f766e',
+            'bavaria-m340i': '#1d4ed8',
+            'supraa-gr': '#ea580c',
+            'bavaria-m2': '#38bdf8',
+            'bavaria-m4': '#4ade80',
+            'bavaria-m5': '#14532d',
+            'audii-r8': '#3b82f6',
+            'porsha-911gt3': '#f8fafc',
+            'lambor-huracan': '#0ea5e9',
+            'lambor-revuelto': '#f97316',
+            'porsha-918': '#94a3b8',
+            'paganii-huayra': '#38bdf8',
+            'koenigs-jesko': '#f8fafc',
+          };
+          for (const car of CARS) {
+            const savedCar = old.carConfigs?.[car.id];
+            const paint = savedCar?.customization;
+            if (savedCar && paint?.paintFinish === 'metallic' && paint.paintColor === original[car.id]) {
+              restored.carConfigs[car.id] = {
+                ...savedCar, customization: { ...paint, paintFinish: 'satin', paintColor: car.defaultColor },
+              };
+            }
+          }
+          restored.settings.satinDefaults = true;
+        }
         if (!CAR_BY_ID[restored.selectedCarId] || !restored.ownedCars.includes(restored.selectedCarId)) {
           restored.selectedCarId = current.selectedCarId;
         }

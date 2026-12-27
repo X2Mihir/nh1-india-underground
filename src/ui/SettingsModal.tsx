@@ -1,5 +1,6 @@
 import { RotateCcw, Sparkles, X } from 'lucide-react';
 import type { GameEngine } from '../engine/GameEngine';
+import { phone } from '../engine/renderBudget';
 import { useGameStore, type ControlScheme, type GraphicsQuality } from '../state/gameStore';
 
 interface SettingsModalProps {
@@ -11,7 +12,7 @@ export function SettingsModal({ engineRef, onClose }: SettingsModalProps) {
   const { settings, updateSettings, resetSave } = useGameStore();
 
   const applyQuality = (q: GraphicsQuality) => {
-    updateSettings({ graphicsQuality: q });
+    updateSettings({ graphicsQuality: q, graphicsQualityChosen: true });
     engineRef.current?.applyQualityPreset(q);
   };
 
@@ -37,7 +38,7 @@ export function SettingsModal({ engineRef, onClose }: SettingsModalProps) {
           {/* Graphics Quality */}
           <div>
             <div className="mb-1 text-[10px] font-black tracking-widest text-slate-300">
-              MOBILE GRAPHICS PRESET
+              GRAPHICS QUALITY
             </div>
             <div className="grid grid-cols-4 gap-1.5">
               {(['low', 'medium', 'high', 'ultra'] as GraphicsQuality[]).map((q) => (
@@ -54,6 +55,11 @@ export function SettingsModal({ engineRef, onClose }: SettingsModalProps) {
                 </button>
               ))}
             </div>
+            {phone && (
+              <p className="mt-2 text-[11px] text-slate-300">
+                Low and Medium target 30 FPS. High and Ultra target 60 FPS.
+              </p>
+            )}
           </div>
 
           {/* Control Scheme */}

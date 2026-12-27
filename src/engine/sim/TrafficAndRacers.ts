@@ -148,7 +148,10 @@ export class TrafficAndRacers {
       this.racers.push(rival);
       // Use a lightweight stand-in while the rival's model arrives.
       void loadVehicleRig(spec, cust).then((vehicle) => {
-        if (!this.racers.includes(rival)) return;
+        if (!this.racers.includes(rival)) {
+          vehicle.dispose?.();
+          return;
+        }
         vehicle.root.position.copy(rig.root.position);
         vehicle.root.rotation.copy(rig.root.rotation);
         this.root.remove(rig.root);
@@ -161,6 +164,7 @@ export class TrafficAndRacers {
   public clearRacers(): void {
     for (const r of this.racers) {
       this.root.remove(r.rig.root);
+      r.rig.dispose?.();
     }
     this.racers = [];
     this.routePts = [];
